@@ -1,0 +1,89 @@
+# Starts the program on the real desktop and checks placement, automatic pause and clean shutdown.
+param([Parameter(Mandatory)] [string] $Executable)
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class Shell {
+    delegate bool Visitor(IntPtr window, IntPtr param);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Visitor visitor, IntPtr param);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Visitor visitor, IntPtr param);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr window);
+
+    public static string ClassOf(IntPtr window) {
+        var name = new StringBuilder(128);
+        GetClassName(window, name, name.Capacity);
+        return name.ToString();
+    }
+
+    public static IntPtr FindOnDesktop(string wanted) {
+        IntPtr found = IntPtr.Zero;
+        Visitor match = (child, _) => { if (ClassOf(child) == wanted) found = child; return found == IntPtr.Zero; };
+        EnumWindows((window, _) => {
+            var name = ClassOf(window);
+            if (name == "Progman" || name == "WorkerW") EnumChildWindows(window, match, IntPtr.Zero);
+            return found == IntPtr.Zero;
+        }, IntPtr.Zero);
+        return found;
+    }
+}
+'@
+
+function Measure-Cpu([System.Diagnostics.Process] $Process, [int] $Seconds) {
+    $Process.Refresh(); $before = $Process.TotalProcessorTime.TotalMilliseconds
+    Start-Sleep -Seconds $Seconds
+    $Process.Refresh(); ($Process.TotalProcessorTime.TotalMilliseconds - $before) / $Seconds
+}
+
+(New-Object -ComObject Shell.Application).MinimizeAll()
+Start-Sleep -Seconds 2
+$process = Start-Process -FilePath $Executable -PassThru
+$cover = $null
+try {
+    Start-Sleep -Seconds 12
+    foreach ($name in 'CostumeThemeWallpaper', 'CostumeThemeHotspot') {
+        $window = [Shell]::FindOnDesktop($name)
+        if ($window -eq [IntPtr]::Zero) { throw "$name is not part of the desktop" }
+        if (-not [Shell]::IsWindowVisible($window)) { throw "$name is not visible" }
+        Write-Host "$name is a child of $([Shell]::ClassOf([Shell]::GetParent($window)))"
+    }
+
+    $size = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $image = New-Object System.Drawing.Bitmap $size.Width, $size.Height
+    [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+    $energy = 0
+    for ($x = 0; $x -lt $size.Width; $x += 8) {
+        for ($y = 0; $y -lt $size.Height; $y += 8) {
+            $pixel = $image.GetPixel($x, $y)
+            if ($pixel.G -gt 150 -and $pixel.B -gt 150 -and $pixel.R -lt 110) { $energy++ }
+        }
+    }
+    Write-Host "Samples lit by the artwork: $energy"
+    if ($energy -lt 100) { throw 'The artwork is not visible on the desktop' }
+
+    $active = Measure-Cpu $process 10
+
+    $cover = Start-Process powershell -WindowStyle Maximized -PassThru -ArgumentList '-NoProfile', '-Command', @'
+Add-Type -AssemblyName System.Windows.Forms
+$form = New-Object System.Windows.Forms.Form
+$form.WindowState = 'Maximized'
+$form.Add_Shown({ $form.Activate() })
+[System.Windows.Forms.Application]::Run($form)
+'@
+    Start-Sleep -Seconds 8
+    $paused = Measure-Cpu $process 20
+    Write-Host ("Processor time per second: {0:N1} ms on the desktop, {1:N2} ms behind a window" -f $active, $paused)
+    if ($paused -gt 2) { throw 'The program keeps working while the desktop is not in use' }
+}
+finally {
+    if ($cover) { $cover.Kill() }
+    & $Executable --quit
+    if (-not $process.WaitForExit(5000)) { $process.Kill(); throw 'The program did not close on request' }
+}
+if ([Shell]::FindOnDesktop('CostumeThemeWallpaper') -ne [IntPtr]::Zero) { throw 'A window was left behind' }

@@ -82,7 +82,7 @@ The executable is written to `build\Release\WindowsCostumeTheme.exe`.
 | `src/app` | Program lifetime and frame scheduling |
 | `shaders` | HLSL sources |
 | `shell-theme` | Windhawk settings for the taskbar and the Start menu |
-| `tools`, `tests` | Frame snapshots, unit tests and a memory test |
+| `tools`, `tests` | Frame snapshots, unit tests, memory and desktop tests |
 
 Project rules are listed in [CONTRIBUTING.md](CONTRIBUTING.md).
 

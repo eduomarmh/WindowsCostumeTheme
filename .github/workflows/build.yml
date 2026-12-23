@@ -34,18 +34,9 @@ jobs:
         shell: pwsh
         run: tests/soak.ps1 -Executable build/Release/WindowsCostumeTheme.exe -Minutes 2
 
-      - name: Desktop screenshot
+      - name: Desktop test
         shell: pwsh
-        run: |
-          $exe = 'build/Release/WindowsCostumeTheme.exe'
-          Start-Process $exe
-          Start-Sleep -Seconds 12
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $image = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
-          $image.Save("$PWD/frames/desktop.png")
-          & $exe --quit
+        run: tests/desktop.ps1 -Executable build/Release/WindowsCostumeTheme.exe
 
       - uses: actions/upload-artifact@v4
         with:
