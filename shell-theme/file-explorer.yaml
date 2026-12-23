@@ -1,33 +1,84 @@
 # Windhawk mod: Windows 11 File Explorer Styler
 # Remove any other File Explorer theme (such as ExplorerBlurMica) first.
 theme: Translucent Explorer11
-# Mica takes its color from the desktop wallpaper, so the whole window shares one dark tone.
-backgroundTranslucentEffect: mica
+backgroundTranslucentEffect: acrylicblur
 styleConstants:
-  - Line=<SolidColorBrush Color="{ThemeResource SystemAccentColor}" Opacity="0.22" />
-  - Field=<SolidColorBrush Color="{ThemeResource SystemAccentColor}" Opacity="0.06" />
+  - Line=<SolidColorBrush Color="{ThemeResource SystemAccentColor}" Opacity="0.25" />
+  - Faint=<SolidColorBrush Color="#FFFFFF" Opacity="0.05" />
+  - Hover=<SolidColorBrush Color="{ThemeResource SystemAccentColor}" Opacity="0.10" />
+  - Selected=<SolidColorBrush Color="{ThemeResource SystemAccentColor}" Opacity="0.18" />
+  - Field=<SolidColorBrush Color="#071418" Opacity="0.45" />
+  - Menu=<WindhawkBlur BlurAmount="18" TintColor="#B3071418" />
 controlStyles:
+  # Tabs
+  - target: TabViewItem > Grid#LayoutRoot
+    styles:
+      - CornerRadius=8
+      - Margin=4,5,0,5
+      - Height=30
+  - target: TabViewItem > Grid#LayoutRoot > Canvas
+    styles:
+      - Visibility=Collapsed
+  - target: TabViewItem > Grid#LayoutRoot > Grid#TabContainer
+    styles:
+      - Background=Transparent
+      - BorderThickness=0
+  - target: TabViewItem > Grid#LayoutRoot@CommonStates
+    styles:
+      - Background@Normal:=$Faint
+      - Background@PointerOver:=$Hover
+      - Background@Pressed:=$Selected
+      - Background@Selected:=$Selected
+      - Background@PointerOverSelected:=$Selected
+      - Background@PressedSelected:=$Selected
+  - target: Grid#TabContainerGrid > Border#LeftBottomBorderLine
+    styles:
+      - Visibility=Collapsed
+  - target: Grid#TabContainerGrid > Border#RightBottomBorderLine
+    styles:
+      - Visibility=Collapsed
+  # Address and search fields. The items inside the address bar have a part of the same name.
+  - target: FileExplorerExtensions.AddressBarControl > Grid#PART_LayoutRoot
+    styles:
+      - Background:=$Field
+      - CornerRadius=8
+      - BorderThickness=1
+      - BorderBrush:=$Line
+  - target: AutoSuggestBox#FileExplorerSearchBox > Grid#LayoutRoot > TextBox > Grid@CommonStates > Border#BorderElement
+    styles:
+      - Background:=$Field
+      - CornerRadius=8
+      - BorderThickness=1
+      - BorderBrush:=$Line
   # Command bar
   - target: FileExplorerExtensions.CommandBarControl_Wave1 > Grid, Grid#CommandBarControlRootGrid
     styles:
       - Background=Transparent
       - BorderThickness=0,0,0,1
       - BorderBrush:=$Line
-  # Selected tab
-  - target: TabViewItem > Grid#LayoutRoot > Canvas > Microsoft.UI.Xaml.Shapes.Path#SelectedBackgroundPath
+  # Context menus and drop-down menus
+  - target: MenuFlyoutPresenter > Border
     styles:
-      - Fill:=<SolidColorBrush Color="{ThemeResource SystemAccentColor}" Opacity="0.12" />
-  # Address and search fields. The items inside the address bar have a part of the same name.
-  - target: FileExplorerExtensions.AddressBarControl > Grid#PART_LayoutRoot
-    styles:
-      - Background:=$Field
-      - CornerRadius=10
+      - Background:=$Menu
+      - CornerRadius=12
       - BorderThickness=1
       - BorderBrush:=$Line
-  - target: AutoSuggestBox#FileExplorerSearchBox > Grid#LayoutRoot > TextBox > Grid@CommonStates > Border#BorderElement
+  - target: Grid#OuterOverflowContentRootV2
     styles:
-      - Background:=$Field
-      - CornerRadius=10
+      - CornerRadius=12
+  - target: Grid#OuterOverflowContentRootV2 > Grid#OverflowContentRoot > CommandBarOverflowPresenter#SecondaryItemsControl > Grid#LayoutRoot
+    styles:
+      - Background:=$Menu
+      - CornerRadius=12
       - BorderThickness=1
       - BorderBrush:=$Line
+  - target: Grid#SecondaryItemsControlShadowWrapper > CommandBarOverflowPresenter#SecondaryItemsControl > Grid#LayoutRoot
+    styles:
+      - Background:=$Menu
+      - CornerRadius=12
+      - BorderThickness=1
+      - BorderBrush:=$Line
+  - target: ToolTip
+    styles:
+      - Background:=$Menu
 xamlDiagnosticsHandling: block
