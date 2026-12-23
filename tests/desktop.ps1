@@ -140,6 +140,8 @@ try {
     $log = Join-Path $env:TEMP 'player.txt'
     $song = Start-Process -FilePath $Player -ArgumentList 'assets/company.png', '40' -NoNewWindow -PassThru -RedirectStandardOutput $log
     Start-Sleep -Seconds 6
+    # The test machine may show a message about its paging file, right in the way of the mouse.
+    Get-Process SystemPropertiesPerformance -ErrorAction Ignore | Stop-Process -Force
     $card = [Shell]::FindOnDesktop('CostumeThemeHotspot', 100)
     if ($card -eq [IntPtr]::Zero) { throw 'The music card is not shown' }
     $before = New-Object Shell+Rect
