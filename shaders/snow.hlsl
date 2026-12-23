@@ -7,6 +7,8 @@ cbuffer Snow : register(b1)
     float  amount;      // 0..1, how much snow has settled
     float  depth;       // height of a full layer in artwork units
     float  nearLayer;   // 1 for the few large flakes in front of the panels
+    float  seed;        // shape of the drift
+    float3 padding;
 };
 
 static const float3 kSnowLight = float3(0.90, 0.97, 1.00);
@@ -57,16 +59,16 @@ struct FlakeVaryings
 // Flakes start above the display and end below it, so they never appear or vanish in sight.
 FlakeVaryings VsFlake(uint id : SV_VertexID, uint instance : SV_InstanceID)
 {
-    float seed = instance + 1.0 + nearLayer * 1000.0;
-    float a = Hash(seed);
-    float b = Hash(seed + 131.3);
-    float c = Hash(seed + 517.9);
+    float index = instance + 1.0 + nearLayer * 1000.0;
+    float a = Hash(index);
+    float b = Hash(index + 131.3);
+    float c = Hash(index + 517.9);
 
     float closeness = nearLayer > 0.5 ? 1.0 + b * 0.8 : c * c;
     float radius = nearLayer > 0.5 ? lerp(8.0, 15.0, b) : lerp(2.3, 8.5, closeness);
     float life = frac(Cycle(lerp(0.060, 0.140, saturate(closeness)) * lerp(0.85, 1.15, b)) + a);
 
-    float sway = sin(6.2832 * Cycle(lerp(0.06, 0.17, b)) + seed) * lerp(8.0, 30.0, saturate(closeness));
+    float sway = sin(6.2832 * Cycle(lerp(0.06, 0.17, b)) + index) * lerp(8.0, 30.0, saturate(closeness));
     float2 screen = float2(frac(c * 7.31 + a * 3.7) * 1.3 - 0.05 - life * 0.16, life * 1.1 - 0.05);
     float2 art = (float2(screen.x * 2.0 - 1.0, 1.0 - screen.y * 2.0) - artToClip.zw) / artToClip.xy;
     art.x += sway;
@@ -128,6 +130,8 @@ float4 PsDrift(Varyings i) : SV_Target
 {
     float2 p = i.art;
     float left = Corner(0).x;
+    float along = p.x - left;  // Moves with the ledge, so snow on a dragged window keeps its shape.
+    float shapeSeed = seed + 1.0;
     float right = Corner((int)pointCount - 1).x;
     float ends = saturate((p.x - left) / (depth * 1.6)) * saturate((right - p.x) / (depth * 1.6));
     float rounded = sqrt(saturate(ends * (2.0 - ends)));
@@ -139,10 +143,10 @@ float4 PsDrift(Varyings i) : SV_Target
     float after = Surface(p.x + span);
     float slope = abs(after - before) / (2.0 * span);
     float bed = (before + after + 2.0 * surface) * 0.25;
-    float hills = 0.50 + 0.62 * SmoothNoise(p.x / 74.0 + left) + 0.26 * SmoothNoise(p.x / 23.0 + left * 0.7);
-    float dunes = lerp(1.0, 0.15 + 1.9 * SmoothNoise(p.x / 210.0 + 4.0), saturate((right - left - 1400.0) / 400.0));
+    float hills = 0.50 + 0.62 * SmoothNoise(along / 74.0 + shapeSeed * 13.0) + 0.26 * SmoothNoise(along / 23.0 + shapeSeed * 7.0);
+    float dunes = lerp(1.0, 0.15 + 1.9 * SmoothNoise(along / 210.0 + shapeSeed * 4.0), saturate((right - left - 1400.0) / 400.0));
     float height = depth * amount * dunes * hills * rounded / (1.0 + slope * 1.4);
-    float lip = (1.5 + 6.5 * SmoothNoise(p.x / 15.0 + left * 0.3)) * saturate(amount * 1.6) * rounded;
+    float lip = (1.5 + 6.5 * SmoothNoise(along / 15.0 + shapeSeed * 3.0)) * saturate(amount * 1.6) * rounded;
 
     float crest = min(bed, surface) - height;
     float body = Coverage(crest - p.y) * Coverage(p.y - surface - lip) * saturate(height);

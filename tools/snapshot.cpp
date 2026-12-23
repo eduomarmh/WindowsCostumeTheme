@@ -72,6 +72,9 @@ void Run(int argc, char** argv) {
     ThrowIfFailed(graphics.Device()->CreateTexture2D(&desc, nullptr, &texture), "CreateTarget");
     ThrowIfFailed(graphics.Device()->CreateRenderTargetView(texture.Get(), nullptr, &view), "CreateTargetView");
 
+    const float unit = static_cast<float>(height) / 1080.0f;
+    scene.SetWindowSnow({{300 * unit, 1000 * unit, 420 * unit, 1.0f, 12.0f}});
+
     float time = 0;
     for (int i = 5; i < argc; ++i) {
         const float target = std::strtof(argv[i], nullptr);

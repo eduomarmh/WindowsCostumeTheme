@@ -8,6 +8,7 @@
 #include "desktop/HotspotWindow.h"
 
 #include <functional>
+#include <vector>
 
 namespace costume {
 
@@ -29,6 +30,9 @@ public:
     // Fewer frames are enough while the user works in another window.
     void SetRelaxed(bool relaxed);
 
+    // Looks for windows that can catch snow. Their positions are followed on every frame.
+    void FindSnowLedges();
+
     Activity State() const noexcept { return activity_; }
 
     // Draws the next frame of the animation, or refreshes a still image. Both throw when the device is lost.
@@ -41,8 +45,15 @@ public:
     const DisplayInfo& Display() const noexcept { return display_; }
 
 private:
+    struct SnowyWindow {
+        HWND window;
+        RECT frame;
+        float amount;
+    };
+
     void Begin(const Settings& settings, bool iconsVisible, int taskbarHeight);
     void ConfigurePacer();
+    void SettleSnowOnWindows(float seconds);
     void PlaceButton(const DesktopHost& desktop, const Settings& settings);
     void Draw(float deltaSeconds, bool still);
     Point PointerPosition() const;
@@ -51,6 +62,7 @@ private:
     WallpaperWindow window_;
     HotspotWindow button_;
     FramePacer pacer_;
+    std::vector<SnowyWindow> snowyWindows_;
     ULONGLONG lastDraw_ = 0;
     int frameRate_ = 0;
     bool relaxed_ = false;

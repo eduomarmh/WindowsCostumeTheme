@@ -52,6 +52,8 @@ struct SnowConstants {
     float amount;
     float depth;
     float nearLayer;
+    float seed;
+    float unused[3];
 };
 
 // Paths traced over the conductors of the artwork.
@@ -129,6 +131,8 @@ struct SceneRenderer::SnowLedge {
     std::span<const Point> points;
     float depth;
     bool icicles = false;
+    float amount = 1.0f;
+    float seed = 0.0f;
 };
 
 SceneRenderer::SceneRenderer(const GraphicsDevice& graphics, UINT width, UINT height, UINT taskbarHeight,
@@ -384,8 +388,9 @@ void SceneRenderer::DrawDrifts(const SnowLedge& ledge) {
         snow.points[i][1] = ledge.points[i].y;
     }
     snow.pointCount = static_cast<float>(ledge.points.size());
-    snow.amount = snowCover_ * std::min(0.4f + Percent(settings_.snowfall), 1.0f);
+    snow.amount = snowCover_ * ledge.amount * std::min(0.4f + Percent(settings_.snowfall), 1.0f);
     snow.depth = ledge.depth;
+    snow.seed = ledge.seed;
     UpdateBuffer(context_, snowConstants_.Get(), snow);
     context_->VSSetShader(ledge.icicles ? icicleVertex_.Get() : driftVertex_.Get(), nullptr, 0);
     context_->PSSetShader(ledge.icicles ? iciclePixel_.Get() : driftPixel_.Get(), nullptr, 0);
@@ -495,6 +500,12 @@ void SceneRenderer::Render(ID3D11RenderTargetView* target, const FrameInput& inp
                 const float rail = (static_cast<float>(height_ - taskbarHeight_) - placement_.offset.y) / placement_.scale - 5.0f;
                 const float left = -placement_.offset.x / placement_.scale;
                 DrawDrifts({std::array<Point, 2>{{{left, rail}, {left + static_cast<float>(width_) / placement_.scale, rail}}}, 17.0f});
+            }
+            for (const auto& window : windowSnow_) {
+                const float top = (window.top - placement_.offset.y) / placement_.scale;
+                const float left = (window.left - placement_.offset.x) / placement_.scale;
+                const float right = (window.right - placement_.offset.x) / placement_.scale;
+                DrawDrifts({std::array<Point, 2>{{{left, top}, {right, top}}}, 34.0f, false, window.amount, window.seed});
             }
         }
         DrawFlakes(true);

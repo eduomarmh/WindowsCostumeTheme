@@ -292,6 +292,9 @@ void Application::UpdateActivity() {
         const Activity next =
             options_.preview ? Activity::Running : monitor_->Evaluate(settings_, surface.Display().monitor);
         surface.SetRelaxed(!options_.preview && !ActivityMonitor::DesktopHasFocus());
+        if (next != Activity::Suspended) {
+            surface.FindSnowLedges();
+        }
         changed |= surface.SetActivity(next);
         suspended |= next == Activity::Suspended;
     });

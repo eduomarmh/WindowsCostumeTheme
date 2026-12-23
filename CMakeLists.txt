@@ -59,6 +59,7 @@ add_executable(WindowsCostumeTheme WIN32
     src/app/Timing.cpp
     src/app/WallpaperWindow.cpp
     src/desktop/ActivityMonitor.cpp
+    src/desktop/AppWindows.cpp
     src/desktop/Autostart.cpp
     src/desktop/DesktopHost.cpp
     src/desktop/DesktopIcons.cpp

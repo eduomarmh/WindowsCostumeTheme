@@ -1,8 +1,8 @@
 #include "desktop/ActivityMonitor.h"
 
+#include "desktop/AppWindows.h"
 #include "desktop/DesktopHost.h"
 
-#include <dwmapi.h>
 #include <wtsapi32.h>
 
 namespace costume {
@@ -15,28 +15,10 @@ constexpr GUID kConsoleDisplayState{0x6fe69556, 0x704a, 0x47a0, {0x8f, 0x24, 0xc
 HWND g_target = nullptr;
 UINT g_message = 0;
 
-bool IsCloaked(HWND window) {
-    DWORD cloaked = 0;
-    return SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0;
-}
-
-bool IsApplicationWindow(HWND window) {
-    if (!IsWindowVisible(window) || IsIconic(window) || DesktopHost::IsDesktopWindow(window)) {
-        return false;
-    }
-    constexpr LONG_PTR kUtilityStyles = WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
-    const auto extended = GetWindowLongPtrW(window, GWL_EXSTYLE);
-    if (extended & kUtilityStyles) {
-        return false;
-    }
-    // Performance overlays and launchers keep invisible frameless layers above the desktop.
-    const bool framed = (GetWindowLongPtrW(window, GWL_STYLE) & WS_CAPTION) == WS_CAPTION;
-    if (!framed && (extended & WS_EX_LAYERED)) {
-        return false;
-    }
+bool BelongsToThisProgram(HWND window) {
     DWORD process = 0;
     GetWindowThreadProcessId(window, &process);
-    return process != GetCurrentProcessId() && !IsCloaked(window);
+    return process == GetCurrentProcessId();
 }
 
 struct ScreenScan {
@@ -48,7 +30,8 @@ struct ScreenScan {
 
 BOOL CALLBACK ScanWindow(HWND window, LPARAM param) {
     auto& scan = *reinterpret_cast<ScreenScan*>(param);
-    if (!IsApplicationWindow(window) || MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) != scan.monitor) {
+    if (!IsApplicationWindow(window) || BelongsToThisProgram(window) ||
+        MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) != scan.monitor) {
         return TRUE;
     }
     RECT rect{};
@@ -89,9 +72,7 @@ bool ActivityMonitor::DesktopHasFocus() {
         return true;
     }
     // Our own settings window counts, so changes can be watched live.
-    DWORD process = 0;
-    GetWindowThreadProcessId(foreground, &process);
-    return process == GetCurrentProcessId();
+    return BelongsToThisProgram(foreground);
 }
 
 ActivityMonitor::ActivityMonitor(HWND notifyWindow, UINT changeMessage) : notifyWindow_(notifyWindow) {

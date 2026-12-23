@@ -1,6 +1,7 @@
 #include "app/DisplaySurface.h"
 
 #include "core/Error.h"
+#include "desktop/AppWindows.h"
 
 #include <algorithm>
 #include <utility>
@@ -9,6 +10,10 @@ namespace costume {
 namespace {
 
 constexpr int kRelaxedFrameRate = 30;
+
+constexpr std::size_t kMaxSnowyWindows = 8;
+constexpr float kWindowSnowSeconds = 90.0f;
+constexpr float kShakeOffSeconds = 0.35f;
 
 }  // namespace
 
@@ -112,6 +117,41 @@ void DisplaySurface::ConfigurePacer() {
     pacer_.Configure(display_.refreshRate, relaxed_ ? std::min(frameRate_, kRelaxedFrameRate) : frameRate_);
 }
 
+void DisplaySurface::FindSnowLedges() {
+    std::vector<SnowyWindow> found;
+    if (window_.Scene()->Winter()) {
+        for (const HWND window : FindFloatingWindows(display_.monitor, kMaxSnowyWindows)) {
+            const auto known = std::find_if(snowyWindows_.begin(), snowyWindows_.end(),
+                                            [window](const SnowyWindow& snowy) { return snowy.window == window; });
+            found.push_back(known != snowyWindows_.end() ? *known : SnowyWindow{window, {}, 0.0f});
+        }
+    }
+    snowyWindows_ = std::move(found);
+}
+
+void DisplaySurface::SettleSnowOnWindows(float seconds) {
+    std::vector<WindowSnow> snow;
+    for (auto& snowy : snowyWindows_) {
+        const auto frame = FloatingFrame(snowy.window);
+        if (!frame) {
+            snowy.amount = 0.0f;
+            continue;
+        }
+        // Moving a window shakes the snow off.
+        const bool moved = !EqualRect(&*frame, &snowy.frame);
+        snowy.amount += moved ? -seconds / kShakeOffSeconds : seconds / kWindowSnowSeconds;
+        snowy.amount = std::clamp(snowy.amount, 0.0f, 1.0f);
+        snowy.frame = *frame;
+        if (snowy.amount > 0.0f) {
+            snow.push_back({static_cast<float>(frame->left - display_.bounds.left),
+                            static_cast<float>(frame->right - display_.bounds.left),
+                            static_cast<float>(frame->top - display_.bounds.top), snowy.amount,
+                            static_cast<float>(reinterpret_cast<std::uintptr_t>(snowy.window) % 97)});
+        }
+    }
+    window_.Scene()->SetWindowSnow(std::move(snow));
+}
+
 Point DisplaySurface::PointerPosition() const {
     POINT cursor{};
     GetCursorPos(&cursor);
@@ -132,6 +172,7 @@ void DisplaySurface::Draw(float deltaSeconds, bool still) {
     const ULONGLONG tick = GetTickCount64();
     const float sinceLastDraw = lastDraw_ ? static_cast<float>(tick - lastDraw_) / 1000.0f : 0.0f;
     lastDraw_ = tick;
+    SettleSnowOnWindows(sinceLastDraw);
     window_.RenderFrame({deltaSeconds, PointerPosition(), still, sinceLastDraw}, pacer_.SyncInterval());
 }
 

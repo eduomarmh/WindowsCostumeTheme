@@ -8,8 +8,17 @@
 
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace costume {
+
+// Snow on the upper edge of a window that floats above the desktop, in pixels of the output.
+struct WindowSnow {
+    float left, right, top;
+    float amount;  // 0..1
+    float seed;    // Gives every window its own shape.
+};
 
 struct FrameInput {
     float deltaSeconds = 0;
@@ -31,6 +40,9 @@ public:
 
     // Rebuilds the clock only when the displayed text differs from the given time.
     void UpdateClock(const SYSTEMTIME& now);
+
+    void SetWindowSnow(std::vector<WindowSnow> snow) { windowSnow_ = std::move(snow); }
+    bool Winter() const noexcept { return settings_.winter; }
 
     void Render(ID3D11RenderTargetView* target, const FrameInput& input);
 
@@ -94,6 +106,7 @@ private:
     BakedShape traces_, frameTrace_, name_, time_, day_, month_, buttonIcon_;
 
     Settings settings_;
+    std::vector<WindowSnow> windowSnow_;
     std::wstring clockKey_;
     bool iconsVisible_ = true;
     double elapsed_ = 0;

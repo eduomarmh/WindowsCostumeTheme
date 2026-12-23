@@ -11,7 +11,7 @@ and matching settings for a floating taskbar and Start menu.
 - **Your name in neon**, written once and then kept lit while light circles its frame. Latin and Arabic names are supported.
 - **Clock and date** on a glass panel, in 12 or 24 hours, with English or Arabic dates.
 - **Icon button** that shows or hides the desktop icons. Files are never moved.
-- **Winter mode**: falling snow that piles up on the frames, the clock and the letters. Off by default.
+- **Winter mode**: falling snow that piles up on the frames, the clock, the letters and on open windows. Off by default.
 - **Settings window** in English and Arabic: colors, motion, glow, particles, frame rate and pause rules.
 - **Several displays** of any shape, from portrait to ultrawide.
 - **Easy to turn off.** Disable it or quit from the tray icon and the original wallpaper is back.
@@ -25,7 +25,7 @@ The program is a single native executable that draws with Direct3D 11.
 - Nothing is drawn while a window covers the screen, the session is locked or the display is off.
 - Frames follow the refresh cycle of the display, and every motion loops without a visible restart.
 - The energy saving GPU is preferred, and the process runs with reduced priority.
-- Names, digits and icons are stored as distance fields, so a frame is a handful of draw calls without allocations.
+- Names, digits and icons are stored as distance fields, so a frame is a handful of draw calls.
 
 ## Requirements
 
