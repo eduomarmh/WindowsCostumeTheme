@@ -286,17 +286,20 @@ void Application::UpdateActivity() {
         changed |= surface.SetActivity(next);
         suspended |= next == Activity::Suspended;
     });
-    if (!drawn || !changed) {
+    if (!drawn) {
         return;
     }
 
     // Restoring a window that covers a display does not always change the focus, which is the event we rely on.
+    // Set on every check, because the displays may have been asleep when the state last changed.
     if (suspended && monitor_->ScreenVisible()) {
         SetTimer(controller_, kCoverTimer, kCoverCheckMs, nullptr);
     } else {
         KillTimer(controller_, kCoverTimer);
     }
-    ScheduleClock();
+    if (changed) {
+        ScheduleClock();
+    }
 }
 
 void Application::OnClock() {
