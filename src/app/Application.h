@@ -8,6 +8,7 @@
 #include "desktop/DesktopHost.h"
 #include "desktop/DesktopIcons.h"
 #include "desktop/TrayIcon.h"
+#include "media/MediaMonitor.h"
 #include "ui/SettingsWindow.h"
 
 #include <memory>
@@ -56,7 +57,8 @@ private:
     void HandleGraphicsFailure(const char* operation);
 
     void UpdateActivity();
-    void UpdateSound();
+    void UpdateSources();
+    void OnTrackChanged();
     void OnClock();
     void DrawFrame(DisplaySurface& surface);
 
@@ -82,6 +84,7 @@ private:
     ClockTimer clock_;
     SoundMonitor sound_;
     std::unique_ptr<ActivityMonitor> monitor_;
+    std::unique_ptr<MediaMonitor> media_;
     std::unique_ptr<TrayIcon> tray_;
     std::unique_ptr<ui::SettingsWindow> settingsWindow_;
 

@@ -52,6 +52,7 @@ void VisitFields(Target& s, Visitor&& visit) {
     visit("particles", s.particles, 0, 100);
     visit("pointer_parallax", s.pointerParallax, 0, 1);
     visit("sound_reactive", s.soundReactive, 0, 1);
+    visit("show_music", s.showMusic, 0, 1);
     visit("winter", s.winter, 0, 1);
     visit("snowfall", s.snowfall, 0, 100);
     visit("show_icon_button", s.showIconButton, 0, 1);

@@ -18,6 +18,7 @@ constexpr UINT kActivityChanged = WM_APP + 1;
 constexpr UINT kTrayEvent = WM_APP + 2;
 constexpr UINT kCloseSettings = WM_APP + 3;
 constexpr UINT kIconButtonClicked = WM_APP + 4;
+constexpr UINT kTrackChanged = WM_APP + 5;
 
 constexpr UINT_PTR kRetryTimer = 1;
 constexpr UINT_PTR kSaveTimer = 2;
@@ -68,6 +69,7 @@ Application::Application(const LaunchOptions& options)
     CreateController();
     tray_ = std::make_unique<TrayIcon>(controller_, kTrayEvent, icon_, Text(Str::AppName, Language::English));
     monitor_ = std::make_unique<ActivityMonitor>(controller_, kActivityChanged);
+    media_ = std::make_unique<MediaMonitor>([window = controller_] { PostMessageW(window, kTrackChanged, 0, 0); });
 
     if (desktop_.Locate()) {
         icons_.Bind(desktop_.IconView());
@@ -93,6 +95,7 @@ Application::~Application() {
         icons_.SetVisible(true);
     }
     store_.Save(settings_);
+    media_.reset();
     monitor_.reset();
     tray_.reset();
     SetWindowLongPtrW(controller_, GWLP_USERDATA, 0);
@@ -206,6 +209,7 @@ void Application::StartWallpaper() {
         HandleGraphicsFailure(error.what());
         return;
     }
+    OnTrackChanged();
     UpdateActivity();
 }
 
@@ -245,7 +249,7 @@ void Application::StopWallpaper() {
     KillTimer(controller_, kCoverTimer);
     clock_.Stop();
     surfaces_.clear();
-    UpdateSound();
+    UpdateSources();
     desktop_.RepaintDesktop();
 }
 
@@ -302,7 +306,7 @@ void Application::UpdateActivity() {
     if (!drawn) {
         return;
     }
-    UpdateSound();
+    UpdateSources();
 
     // Restoring a window that covers a display does not always change the focus, which is the event we rely on.
     // Set on every check, because the displays may have been asleep when the state last changed.
@@ -316,10 +320,17 @@ void Application::UpdateActivity() {
     }
 }
 
-void Application::UpdateSound() {
-    const bool animated = std::any_of(surfaces_.begin(), surfaces_.end(),
-                                      [](const auto& surface) { return surface->State() == Activity::Running; });
-    sound_.Enable(settings_.soundReactive && animated);
+void Application::UpdateSources() {
+    const auto any = [this](auto&& condition) {
+        return std::any_of(surfaces_.begin(), surfaces_.end(),
+                           [&](const auto& surface) { return condition(surface->State()); });
+    };
+    sound_.Enable(settings_.soundReactive && any([](Activity state) { return state == Activity::Running; }));
+    media_->Enable(settings_.showMusic && any([](Activity state) { return state != Activity::Suspended; }));
+}
+
+void Application::OnTrackChanged() {
+    ForEachSurface([track = media_->Current()](DisplaySurface& surface) { surface.SetTrack(track); });
 }
 
 void Application::OnClock() {
@@ -334,6 +345,9 @@ void Application::OnClock() {
 void Application::DrawFrame(DisplaySurface& surface) {
     try {
         surface.DrawNextFrame(sound_.Levels());
+        if (const auto command = surface.TakeMediaCommand()) {
+            media_->Send(*command);
+        }
         graphicsFailures_ = 0;
     } catch (const HResultError& error) {
         HandleGraphicsFailure(error.what());
@@ -490,6 +504,9 @@ LRESULT Application::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
             return 0;
         case kIconButtonClicked:
             SetIconsVisible(!icons_.Visible());
+            return 0;
+        case kTrackChanged:
+            OnTrackChanged();
             return 0;
         case kCloseSettings:
             settingsWindow_.reset();

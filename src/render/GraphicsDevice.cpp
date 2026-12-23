@@ -78,7 +78,11 @@ void GraphicsDevice::Trim() const {
 
 ComPtr<ID3D11ShaderResourceView> CreateTextureFromImage(ID3D11Device* device, std::span<const std::byte> file,
                                                         ImageSize size) {
-    const auto pixels = DecodeImage(file, size, AlphaMode::Straight);
+    return CreateTextureFromPixels(device, DecodeImage(file, size, AlphaMode::Straight), size);
+}
+
+ComPtr<ID3D11ShaderResourceView> CreateTextureFromPixels(ID3D11Device* device, std::span<const BYTE> pixels,
+                                                         ImageSize size) {
     const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_B8G8R8A8_UNORM, size.width, size.height, 1, 1,
                                      D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_IMMUTABLE);
     const D3D11_SUBRESOURCE_DATA initial{pixels.data(), size.width * 4, 0};

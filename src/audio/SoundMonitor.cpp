@@ -25,6 +25,7 @@ namespace {
 constexpr DWORD kPollMs = 10;
 constexpr DWORD kQuietPollMs = 400;
 constexpr ULONGLONG kDeviceCheckMs = 2000;
+constexpr ULONGLONG kPauseMs = 60;  // Shorter gaps are only the pace of the packets.
 constexpr ULONGLONG kReleaseAfterMs = 4000;
 constexpr REFERENCE_TIME kBufferTime = 2'000'000;  // 200 ms in units of 100 ns
 constexpr float kAudible = 0.0005f;
@@ -126,13 +127,19 @@ public:
         }
         if (received) {
             lastSound_ = now;
-        } else if (now - lastSound_ > 60) {
+            spectrum_.Update(elapsed);
+        } else if (now - lastSound_ > kPauseMs) {
             tracker_.Rest(elapsed);
+            spectrum_.Rest(elapsed);
         }
         return SUCCEEDED(result);
     }
 
-    SoundLevels Levels() const noexcept { return tracker_.Levels(); }
+    SoundLevels Levels() const noexcept {
+        auto levels = tracker_.Levels();
+        levels.bars = spectrum_.Bars();
+        return levels;
+    }
     const std::wstring& Device() const noexcept { return device_; }
     bool SilentFor(ULONGLONG milliseconds) const noexcept { return GetTickCount64() - lastSound_ > milliseconds; }
 
@@ -143,6 +150,7 @@ private:
           capture_(std::move(capture)),
           channels_(format.nChannels),
           tracker_(static_cast<float>(format.nSamplesPerSec)),
+          spectrum_(static_cast<float>(format.nSamplesPerSec)),
           device_(std::move(device)) {}
 
     void Mix(const float* samples, UINT32 frames) {
@@ -151,7 +159,9 @@ private:
             for (UINT channel = 0; channel < channels_; ++channel) {
                 sum += *samples++;
             }
-            tracker_.Feed(sum / static_cast<float>(channels_));
+            const float sample = sum / static_cast<float>(channels_);
+            tracker_.Feed(sample);
+            spectrum_.Feed(sample);
         }
     }
 
@@ -159,6 +169,7 @@ private:
     ComPtr<IAudioCaptureClient> capture_;
     UINT channels_;
     BeatTracker tracker_;
+    Spectrum spectrum_;
     std::wstring device_;
     ULONGLONG lastRead_ = GetTickCount64();
     ULONGLONG lastSound_ = GetTickCount64();
@@ -187,9 +198,20 @@ void SoundMonitor::Enable(bool enabled) noexcept {
     }
 }
 
-void SoundMonitor::Publish(SoundLevels levels) noexcept {
+SoundLevels SoundMonitor::Levels() const noexcept {
+    SoundLevels levels{bass_.load(std::memory_order_relaxed), treble_.load(std::memory_order_relaxed), {}};
+    for (std::size_t i = 0; i < kSpectrumBars; ++i) {
+        levels.bars[i] = bars_[i].load(std::memory_order_relaxed);
+    }
+    return levels;
+}
+
+void SoundMonitor::Publish(const SoundLevels& levels) noexcept {
     bass_.store(levels.bass, std::memory_order_relaxed);
     treble_.store(levels.treble, std::memory_order_relaxed);
+    for (std::size_t i = 0; i < kSpectrumBars; ++i) {
+        bars_[i].store(levels.bars[i], std::memory_order_relaxed);
+    }
 }
 
 void SoundMonitor::Listen() noexcept {

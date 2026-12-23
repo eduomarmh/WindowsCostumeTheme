@@ -8,6 +8,7 @@
 #include "desktop/HotspotWindow.h"
 
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace costume {
@@ -36,6 +37,10 @@ public:
     Activity State() const noexcept { return activity_; }
 
     // Draws the next frame of the animation, or refreshes a still image. Both throw when the device is lost.
+    void SetTrack(const Track& track);
+    // The button of the music card that was clicked since the last call.
+    std::optional<MediaCommand> TakeMediaCommand() { return window_.Scene()->TakeMediaCommand(); }
+
     void DrawNextFrame(const SoundLevels& sound) { Draw(pacer_.Step(), false, sound); }
     void DrawStill() { Draw(0, true, {}); }
 

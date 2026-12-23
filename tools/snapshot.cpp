@@ -53,6 +53,32 @@ std::vector<std::uint8_t> ReadBack(const GraphicsDevice& graphics, ID3D11Texture
     return pixels;
 }
 
+// A made-up song with a picture of soft color bands.
+Track SampleTrack() {
+    auto cover = std::make_shared<std::vector<BYTE>>(kCoverPixels * kCoverPixels * 4);
+    for (UINT y = 0; y < kCoverPixels; ++y) {
+        for (UINT x = 0; x < kCoverPixels; ++x) {
+            const float u = static_cast<float>(x) / kCoverPixels;
+            const float v = static_cast<float>(y) / kCoverPixels;
+            const float wave = 0.5f + 0.5f * std::sin(6 * u + 4 * v + 3 * std::sin(5 * v));
+            BYTE* pixel = cover->data() + (y * kCoverPixels + x) * 4;
+            pixel[0] = static_cast<BYTE>(70 + 150 * wave);
+            pixel[1] = static_cast<BYTE>(50 + 120 * (1 - wave) * v);
+            pixel[2] = static_cast<BYTE>(20 + 110 * wave * u);
+            pixel[3] = 255;
+        }
+    }
+    Track track;
+    track.present = track.playing = track.canSkipNext = track.canSkipPrevious = true;
+    track.title = L"A sample song with a long name";
+    track.artist = L"Sample artist";
+    track.duration = 214;
+    track.position = 90;
+    track.measuredAt = GetTickCount64();
+    track.cover = std::move(cover);
+    return track;
+}
+
 void Run(int argc, char** argv) {
     const std::string prefix = argv[1];
     const auto width = static_cast<UINT>(std::atoi(argv[2]));
@@ -75,16 +101,25 @@ void Run(int argc, char** argv) {
     const float unit = static_cast<float>(height) / 1080.0f;
     scene.SetWindowSnow({{300 * unit, 1000 * unit, 420 * unit, 1.0f, 12}});
 
+    scene.SetTrack(SampleTrack());
+    FrameInput input;
+    for (std::size_t bar = 0; bar < kSpectrumBars; ++bar) {
+        const auto x = static_cast<float>(bar);
+        input.sound.bars[bar] = 0.25f + 0.7f * std::fabs(std::sin(x * 0.42f) * std::cos(x * 0.17f + 0.4f));
+    }
+
     float time = 0;
     for (int i = 5; i < argc; ++i) {
         const float target = std::strtof(argv[i], nullptr);
         // The scene clamps long steps, so time advances through frames that are never read back.
         while (time < target - 0.0005f) {
             const float step = std::min(target - time, 0.1f);
-            scene.Render(view.Get(), {step, {}, false, step});
+            input.deltaSeconds = input.sinceLastFrame = step;
+            scene.Render(view.Get(), input);
             time += step;
         }
-        scene.Render(view.Get(), {});
+        input.deltaSeconds = input.sinceLastFrame = 0;
+        scene.Render(view.Get(), input);
         const auto pixels = ReadBack(graphics, texture.Get(), width, height);
         for (std::size_t alpha = 3; alpha < pixels.size(); alpha += 4) {
             if (pixels[alpha] != 0xFF) {

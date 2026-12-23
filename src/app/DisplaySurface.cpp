@@ -90,6 +90,13 @@ void DisplaySurface::SetIconsVisible(bool visible) {
     }
 }
 
+void DisplaySurface::SetTrack(const Track& track) {
+    window_.Scene()->SetTrack(track);
+    if (activity_ == Activity::Idle) {
+        DrawStill();
+    }
+}
+
 bool DisplaySurface::SetActivity(Activity activity) {
     if (activity_ == activity) {
         return false;

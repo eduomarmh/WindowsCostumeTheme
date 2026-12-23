@@ -19,6 +19,7 @@ constexpr int kMaxParticles = 260;
 constexpr int kMaxFlakes = 900;
 constexpr int kMaxNearFlakes = 22;
 constexpr float kSnowPileSeconds = 150.0f;
+constexpr float kMusicSnowSeconds = 90.0f;
 constexpr float kSnowMeltSeconds = 1.6f;
 constexpr float kBrushRadius = 34.0f;
 constexpr float kLetterBrushRadius = 64.0f;
@@ -68,6 +69,12 @@ struct SnowConstants {
 
 struct PoolConstants {
     float items[ParticlePool::kCapacity][4];
+};
+
+struct PlayerConstants {
+    float bars[kSpectrumBars];
+    float progress;
+    float unused[3];
 };
 
 struct PatchConstants {
@@ -155,8 +162,11 @@ SceneRenderer::SceneRenderer(const GraphicsDevice& graphics, UINT width, UINT he
       placement_(layout::FitArtwork(static_cast<float>(width), static_cast<float>(height))),
       compiler_(device_),
       baker_(device_, compiler_),
+      music_(device_, text_,
+             [this](const VectorShape& shape, float range, float detail) { return Bake(shape, range, detail); }),
       settings_(settings),
       snowCover_(settings.winter ? kInitialSnowCover : 0.0f) {
+    music_.SetEnabled(settings.showMusic);
     CreatePipeline();
     LoadArtwork();
     BakeTraces();
@@ -182,6 +192,8 @@ void SceneRenderer::CreatePipeline() {
     icicleVertex_ = compiler_.Vertex(IDR_SHADER_SNOW, "VsIcicles");
     iciclePixel_ = compiler_.Pixel(IDR_SHADER_SNOW, "PsIcicles");
     poolVertex_ = compiler_.Vertex(IDR_SHADER_SNOW, "VsParticle");
+    coverPixel_ = compiler_.Pixel(IDR_SHADER_OVERLAY, "PsCover");
+    playerPixel_ = compiler_.Pixel(IDR_SHADER_OVERLAY, "PsPlayer");
     sparkPixel_ = compiler_.Pixel(IDR_SHADER_SNOW, "PsSpark");
     snowCapPixel_ = compiler_.Pixel(IDR_SHADER_OVERLAY, "PsSnowCap");
 
@@ -189,6 +201,7 @@ void SceneRenderer::CreatePipeline() {
     quadConstants_ = CreateConstantBuffer<QuadConstants>(device_);
     snowConstants_ = CreateConstantBuffer<SnowConstants>(device_);
     poolConstants_ = CreateConstantBuffer<PoolConstants>(device_);
+    playerConstants_ = CreateConstantBuffer<PlayerConstants>(device_);
     patchConstants_ = CreateConstantBuffer<PatchConstants>(device_);
 
     CD3D11_BLEND_DESC blend(D3D11_DEFAULT);
@@ -252,6 +265,7 @@ void SceneRenderer::BakeButton() {
 
 void SceneRenderer::ApplySettings(const Settings& settings) {
     const Settings previous = std::exchange(settings_, settings);
+    music_.SetEnabled(settings.showMusic);
     if (previous.displayName != settings.displayName || previous.showName != settings.showName) {
         BakeName();
     }
@@ -341,6 +355,16 @@ void SceneRenderer::ReactToInput(const FrameInput& input, float seconds) {
     const SoundLevels heard = settings_.soundReactive && !input.still ? input.sound : SoundLevels{};
     sound_.bass += (heard.bass - sound_.bass) * follow;
     sound_.treble += (heard.treble - sound_.treble) * follow;
+    for (std::size_t i = 0; i < kSpectrumBars; ++i) {
+        sound_.bars[i] += (heard.bars[i] - sound_.bars[i]) * follow;
+    }
+
+    music_.Advance(seconds, !input.still, input.pointerOnDesktop ? std::optional(pointer_) : std::nullopt);
+    const float settled = input.sinceLastFrame / kMusicSnowSeconds;
+    musicSnowAmount_ = music_.Opacity() > 0.0f ? std::min(musicSnowAmount_ + settled, 1.0f) : 0.0f;
+    if (input.clicked) {
+        mediaCommand_ = music_.CommandAt(pointer_);
+    }
 
     const bool touching = settings_.pointerParallax && input.pointerOnDesktop;
     touch_ += ((touching ? 1.0f : 0.0f) - touch_) * (1.0f - std::exp(-seconds * 6.0f));
@@ -491,6 +515,13 @@ void SceneRenderer::CollectLedges() {
         add(PanelBottom(layout::kClockPanel, layout::kClockPanelCut), 30.0f, nullptr);
         add(PanelTop(layout::kClockPanel, layout::kClockPanelCut), 19.0f, &clockSnow_);
     }
+    if (music_.Opacity() > 0.0f) {
+        const Box& card = layout::kMusicCard;
+        const Box place{card.left, card.top + music_.Shift(), card.width, card.height};
+        const float amount = musicSnowAmount_ * music_.Opacity();
+        add(PanelBottom(place, layout::kMusicCardCut), 30.0f, nullptr, amount);
+        add(PanelTop(place, layout::kMusicCardCut), 19.0f, &musicSnow_, amount, 7.0f);
+    }
     if (settings_.showIconButton) {
         add(PanelTop(layout::kIconButton, layout::kIconButtonCut), 10.0f, &buttonSnow_);
     }
@@ -636,10 +667,54 @@ void SceneRenderer::DrawNeon(const BakedShape& shape, const Neon& look) {
     }
 }
 
-void SceneRenderer::DrawPanel(const Box& box, float cut, float opacity, float hover) {
+void SceneRenderer::DrawPanel(const Box& box, float cut, float opacity, float hover, float visibility) {
     constexpr float kMargin = 30;
-    const Neon look{cut, 9.0f, 1.0f, opacity, 1.0f, 0.0f, hover};
+    const Neon look{cut, 9.0f, visibility, opacity * visibility, 1.0f, 0.0f, hover};
     DrawQuad(panelPixel_.Get(), premultiplied_.Get(), box.Inflated(kMargin), kMargin, look, nullptr);
+}
+
+void SceneRenderer::DrawMusicCard() {
+    const float visible = music_.Opacity();
+    if (visible <= 0.0f) {
+        return;
+    }
+    const float shift = music_.Shift();
+    const auto moved = [shift](Box box) {
+        box.top += shift;
+        return box;
+    };
+    const auto draw = [&](const BakedShape& shape, Neon look) {
+        if (shape) {
+            look.strokeGain *= visible;
+            look.fillGain *= visible;
+            DrawQuad(neonPixel_.Get(), premultiplied_.Get(), moved(shape.rect), shape.range, look, shape.texture.Get());
+        }
+    };
+
+    DrawPanel(moved(layout::kMusicCard), layout::kMusicCardCut, 0.86f, 0.0f, visible);
+    DrawQuad(coverPixel_.Get(), premultiplied_.Get(), moved(layout::kCoverArea), 0.0f, {11.0f, 0.0f, 0.0f, visible},
+             music_.Cover());
+    if (!music_.Cover()) {
+        draw(music_.Note(), {0.0f, 6.0f, 0.35f, 0.75f});
+    }
+    draw(music_.Title(), {0.0f, 4.0f, 0.30f, 0.95f});
+    draw(music_.Artist(), {0.0f, 4.0f, 0.12f, 0.62f});
+
+    PlayerConstants player{};
+    std::copy(sound_.bars.begin(), sound_.bars.end(), player.bars);
+    player.progress = music_.Progress();
+    UpdateBuffer(context_, playerConstants_.Get(), player);
+    context_->PSSetConstantBuffers(3, 1, playerConstants_.GetAddressOf());
+    constexpr float kMargin = 14.0f;
+    DrawQuad(playerPixel_.Get(), premultiplied_.Get(), moved(layout::kPlayerArea.Inflated(kMargin)), kMargin,
+             {0.0f, 0.0f, 0.0f, visible}, nullptr);
+
+    draw(music_.Ring(), {2.0f, 5.0f, 0.8f, 0.0f, 1.0f, -1000.0f, music_.Hover(MusicCard::kToggle)});
+    for (const auto button : {MusicCard::kPrevious, MusicCard::kToggle, MusicCard::kNext}) {
+        const float strength = music_.Usable(button) ? 1.0f : 0.3f;
+        const float hover = music_.Hover(button);
+        draw(music_.Glyph(button), {0.0f, 4.0f + 3.0f * hover, (0.30f + 0.6f * hover) * strength, 0.92f * strength, 1.0f, -1000.0f, hover});
+    }
 }
 
 void SceneRenderer::Render(ID3D11RenderTargetView* target, const FrameInput& input) {
@@ -681,6 +756,8 @@ void SceneRenderer::Render(ID3D11RenderTargetView* target, const FrameInput& inp
         DrawNeon(day_, {0.0f, 4.0f, 0.30f, 0.95f});
         DrawNeon(month_, {0.0f, 4.0f, 0.18f, 0.70f});
     }
+
+    DrawMusicCard();
 
     // Joined Arabic letters overlap, so they are filled instead of drawn as open tubes.
     Neon nameLook = ContainsArabic(settings_.displayName) ? Neon{1.6f, 11.0f, 0.8f, 0.9f} : Neon{4.6f, 11.0f, 1.0f, 0.0f};

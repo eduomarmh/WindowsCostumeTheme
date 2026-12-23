@@ -48,6 +48,7 @@ struct Settings {
     int particles = 100;
     bool pointerParallax = true;
     bool soundReactive = true;
+    bool showMusic = true;
     bool winter = false;
     int snowfall = 60;
     bool showIconButton = true;

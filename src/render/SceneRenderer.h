@@ -4,6 +4,7 @@
 #include "core/Settings.h"
 #include "render/Crystal.h"
 #include "render/GraphicsDevice.h"
+#include "render/MusicCard.h"
 #include "render/ParticlePool.h"
 #include "render/SceneLayout.h"
 #include "render/ShapeBaker.h"
@@ -14,6 +15,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace costume {
@@ -48,6 +50,10 @@ public:
 
     // Rebuilds the clock only when the displayed text differs from the given time.
     void UpdateClock(const SYSTEMTIME& now);
+
+    void SetTrack(const Track& track) { music_.SetTrack(track); }
+    // The button of the music card that was clicked in the last frame.
+    std::optional<MediaCommand> TakeMediaCommand() noexcept { return std::exchange(mediaCommand_, std::nullopt); }
 
     void SetWindowSnow(const std::vector<WindowSnow>& snow);
     bool Winter() const noexcept { return settings_.winter; }
@@ -115,7 +121,8 @@ private:
     void DrawQuad(ID3D11PixelShader* shader, ID3D11BlendState* blend, const Box& rect, float range, const Neon& look,
                   ID3D11ShaderResourceView* texture);
     void DrawNeon(const BakedShape& shape, const Neon& look);
-    void DrawPanel(const Box& box, float cut, float opacity, float hover);
+    void DrawPanel(const Box& box, float cut, float opacity, float hover, float visibility = 1.0f);
+    void DrawMusicCard();
 
     ID3D11Device* device_;
     ID3D11DeviceContext* context_;
@@ -127,12 +134,14 @@ private:
     ShaderCompiler compiler_;
     ShapeBaker baker_;
     TextOutliner text_;
+    MusicCard music_;
+    std::optional<MediaCommand> mediaCommand_;
 
     ComPtr<ID3D11VertexShader> sceneVertex_, particleVertex_, overlayVertex_;
     ComPtr<ID3D11VertexShader> flakeVertex_, driftVertex_, icicleVertex_, poolVertex_;
     ComPtr<ID3D11PixelShader> scenePixel_, particlePixel_, neonPixel_, tracePixel_, orbitPixel_, panelPixel_;
-    ComPtr<ID3D11PixelShader> flakePixel_, driftPixel_, iciclePixel_, snowCapPixel_, sparkPixel_;
-    ComPtr<ID3D11Buffer> frameConstants_, quadConstants_, snowConstants_, poolConstants_, patchConstants_;
+    ComPtr<ID3D11PixelShader> flakePixel_, driftPixel_, iciclePixel_, snowCapPixel_, sparkPixel_, coverPixel_, playerPixel_;
+    ComPtr<ID3D11Buffer> frameConstants_, quadConstants_, snowConstants_, poolConstants_, patchConstants_, playerConstants_;
     ComPtr<ID3D11BlendState> additive_, premultiplied_;
     ComPtr<ID3D11SamplerState> clampSampler_, mirrorSampler_;
     ComPtr<ID3D11RasterizerState> rasterizer_;
@@ -144,7 +153,8 @@ private:
     Settings settings_;
     std::vector<WindowPile> windowPiles_;
     std::vector<SnowLedge> ledges_;
-    SnowField nameSnow_, clockSnow_, buttonSnow_, railSnow_;
+    SnowField nameSnow_, clockSnow_, buttonSnow_, railSnow_, musicSnow_;
+    float musicSnowAmount_ = 0;
     SnowPatch letterSnow_;
     std::array<SnowField, crystal::kEdges.size()> crystalSnow_;
     ParticlePool clumps_{620.0f};

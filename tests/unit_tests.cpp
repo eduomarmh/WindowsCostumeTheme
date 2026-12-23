@@ -2,11 +2,13 @@
 #include "core/Settings.h"
 #include "core/Strings.h"
 #include "core/Text.h"
+#include "media/Track.h"
 #include "render/Crystal.h"
 #include "render/SceneLayout.h"
 #include "render/SnowField.h"
 #include "render/TextOutliner.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cwchar>
@@ -52,6 +54,37 @@ void BeatsStandOutAtAnyVolume() {
 
     BeatTracker silence(48000.0f);
     CHECK(Listen(silence, 60.0f, 0.0005f, 1.0f, 2.0f).bass == 0.0f);
+}
+
+void SpectrumFindsTheNote() {
+    Spectrum spectrum(48000.0f);
+    const auto loudestAt = [&spectrum](float hertz) {
+        for (int i = 0; i < 4096; ++i) {
+            spectrum.Feed(0.3f * std::sin(6.2831853f * hertz * static_cast<float>(i) / 48000.0f));
+        }
+        spectrum.Rest(10.0f);
+        for (int i = 0; i < 10; ++i) {
+            spectrum.Update(0.01f);
+        }
+        const auto& bars = spectrum.Bars();
+        return std::max_element(bars.begin(), bars.end()) - bars.begin();
+    };
+    const auto low = loudestAt(80.0f);
+    const auto middle = loudestAt(1000.0f);
+    const auto high = loudestAt(9000.0f);
+    CHECK(low < 6 && middle > 14 && middle < 24 && high > 30);
+}
+
+void TrackPositionStopsAtTheEnd() {
+    Track track;
+    track.playing = true;
+    track.duration = 100;
+    track.position = 95;
+    track.measuredAt = 1000;
+    CHECK(track.PositionAt(3000) == 97.0);
+    CHECK(track.PositionAt(60000) == 100.0);
+    track.playing = false;
+    CHECK(track.PositionAt(60000) == 95.0);
 }
 
 void CrystalEdgesRunFromLeftToRight() {
@@ -160,6 +193,8 @@ void EssentialAreaIsAlwaysVisible() {
 
 int main() {
     BeatsStandOutAtAnyVolume();
+    SpectrumFindsTheNote();
+    TrackPositionStopsAtTheEnd();
     CrystalEdgesRunFromLeftToRight();
     PushedSnowHeapsUpAheadAndReturns();
     SettingsSurviveRoundTrip();

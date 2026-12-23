@@ -23,6 +23,12 @@ jobs:
       - name: Unit tests
         run: ctest --test-dir build -C Release --output-on-failure
 
+      - name: Media controls
+        shell: pwsh
+        run: |
+          build/Release/media_probe.exe assets/company.png
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Render frames
         shell: pwsh
         run: |

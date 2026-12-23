@@ -33,6 +33,9 @@ private:
 ComPtr<ID3D11ShaderResourceView> CreateTextureFromImage(ID3D11Device* device, std::span<const std::byte> file,
                                                         ImageSize size);
 
+ComPtr<ID3D11ShaderResourceView> CreateTextureFromPixels(ID3D11Device* device, std::span<const BYTE> pixels,
+                                                         ImageSize size);
+
 template <typename T>
 ComPtr<ID3D11Buffer> CreateConstantBuffer(ID3D11Device* device) {
     static_assert(sizeof(T) % 16 == 0, "Constant buffers are sized in 16-byte registers");

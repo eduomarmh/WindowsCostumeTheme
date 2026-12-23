@@ -18,6 +18,14 @@ inline constexpr Box kTimeAreaAlone{2230, 110, 432, 158};
 inline constexpr Box kDayArea{2236, 212, 420, 34};
 inline constexpr Box kMonthArea{2236, 262, 420, 34};
 
+inline constexpr Box kMusicCard{2196, 428, 500, 330};
+inline constexpr float kMusicCardCut = 34;
+inline constexpr Box kCoverArea{2228, 460, 106, 106};
+inline constexpr Point kMusicTitle{2356, 468};
+inline constexpr Point kMusicArtist{2356, 516};
+inline constexpr float kMusicTextRight = 2664;
+inline constexpr Box kPlayerArea{2228, 592, 436, 84};
+
 inline constexpr Box kNameArea{1622, 1180, 980, 172};
 
 inline constexpr Box kIconButton{2554, 1022, 100, 64};

@@ -31,6 +31,7 @@ endif()
 
 add_library(costume_core STATIC
     src/audio/BeatTracker.cpp
+    src/audio/Spectrum.cpp
     src/core/Image.cpp
     src/core/Resource.cpp
     src/core/Settings.cpp
@@ -39,6 +40,7 @@ add_library(costume_core STATIC
     src/core/UserDefaults.cpp
     src/render/Crystal.cpp
     src/render/GraphicsDevice.cpp
+    src/render/MusicCard.cpp
     src/render/ParticlePool.cpp
     src/render/SceneRenderer.cpp
     src/render/ShaderCompiler.cpp
@@ -71,13 +73,14 @@ add_executable(WindowsCostumeTheme WIN32
     src/desktop/Displays.cpp
     src/desktop/HotspotWindow.cpp
     src/desktop/TrayIcon.cpp
+    src/media/MediaMonitor.cpp
     src/ui/Canvas.cpp
     src/ui/Controls.cpp
     src/ui/SettingsWindow.cpp
     resources/app.rc
     resources/assets.rc)
 target_include_directories(WindowsCostumeTheme PRIVATE ${CMAKE_BINARY_DIR}/generated)
-target_link_libraries(WindowsCostumeTheme PRIVATE costume_core d2d1 dwmapi wtsapi32 advapi32 user32 gdi32)
+target_link_libraries(WindowsCostumeTheme PRIVATE costume_core d2d1 dwmapi runtimeobject shcore wtsapi32 advapi32 user32 gdi32)
 if(MSVC)
     # The manifest is part of the resources, a second one from the linker would conflict.
     target_link_options(WindowsCostumeTheme PRIVATE /MANIFEST:NO)
@@ -90,6 +93,12 @@ if(COSTUME_BUILD_TOOLS)
     target_link_libraries(snapshot PRIVATE costume_core)
     if(MINGW)
         target_link_options(snapshot PRIVATE -mconsole)
+    endif()
+
+    if(MSVC)
+        # Uses C++/WinRT, which other compilers do not provide.
+        add_executable(media_probe tests/media_probe.cpp src/media/MediaMonitor.cpp)
+        target_link_libraries(media_probe PRIVATE costume_core runtimeobject shcore windowsapp)
     endif()
 
     enable_testing()

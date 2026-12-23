@@ -142,7 +142,7 @@ float4 PsPanel(Varyings i) : SV_Target
 
     float alpha = glass * fillGain;
     float3 color = body * alpha + accent * (rim * rimLight + innerRim * 0.16 + outside) * strokeGain;
-    return float4(color, max(alpha, rim * 0.8));
+    return float4(color, max(alpha, rim * 0.8 * strokeGain));
 }
 
 cbuffer Patch : register(b2)
@@ -183,4 +183,66 @@ float4 PsSnowCap(Varyings i) : SV_Target
     float cap = saturate(height) * below * (1.0 - here) * smoothstep(0.0, 0.03, reveal * 1.04 - shape.Sample(linearClamp, i.uv).g);
     float3 color = lerp(float3(0.90, 0.97, 1.0), accent, 0.12 + 0.25 * Solid(i.uv + down * height * 0.35));
     return float4(color * cap, cap) * 0.94;
+}
+
+float RoundedBox(float2 p, float2 halfSize, float radius)
+{
+    float2 d = abs(p) - halfSize + radius;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - radius;
+}
+
+// Picture of an album. strokeWidth holds the corner radius and fillGain the opacity. No picture leaves a dark plate.
+float4 PsCover(Varyings i) : SV_Target
+{
+    float2 p = i.art - rect.xy - rect.zw * 0.5;
+    float d = RoundedBox(p, rect.zw * 0.5 - 1.0, strokeWidth);
+    float inside = Coverage(d);
+    float rim = Coverage(abs(d + 0.8) - 0.8);
+    float4 picture = shape.Sample(linearClamp, i.uv);
+    float3 color = picture.rgb + (1.0 - picture.a) * (float3(0.010, 0.022, 0.028) + accent * 0.03);
+    color = lerp(color, accent * 0.75, rim * 0.6);
+    return float4(color, 1.0) * inside * fillGain;
+}
+
+cbuffer Player : register(b3)
+{
+    float4 bars[9];
+    float  progress;       // 0..1, negative when the length is unknown
+    float3 padding;
+};
+
+// Bars of the spectrum with the position in the song below. fillGain holds the opacity.
+float4 PsPlayer(Varyings i) : SV_Target
+{
+    static const float kBars = 36.0;
+    static const float kHeight = 58.0;
+    float2 size = rect.zw - 2.0 * range;
+    float2 p = i.art - rect.xy - range;
+
+    float cell = size.x / kBars;
+    int index = clamp((int)floor(p.x / cell), 0, 35);
+    float level = bars[index / 4][index % 4];
+    float height = 2.5 + level * (kHeight - 2.5);
+    float x = abs(p.x - (index + 0.5) * cell) - cell * 0.30;
+    float y = max(kHeight - height - p.y, p.y - kHeight);
+    float inRow = step(0.0, p.x) * step(p.x, size.x);
+    float bar = Coverage(max(x, y)) * inRow;
+    float around = max(max(x, y), 0.0);
+    float glowing = exp(-around / 5.0) * level * 0.22 * glow * inRow * saturate(1.0 - around / range);
+    float rise = saturate((kHeight - p.y) / kHeight);
+    float3 color = lerp(accent * 0.80, lerp(accent, 1.0, 0.55), rise) * bar + accent * glowing * (1.0 - bar);
+    float alpha = bar;
+
+    if (progress >= 0.0)
+    {
+        float lineY = abs(p.y - (size.y - 5.0));
+        float track = Coverage(max(lineY - 1.2, abs(p.x - size.x * 0.5) - size.x * 0.5));
+        float head = size.x * progress;
+        float played = Coverage(p.x - head);
+        float knob = Coverage(length(float2(p.x - head, p.y - (size.y - 5.0))) - 5.0);
+        color = lerp(color, accent * lerp(0.20, 0.95, played), track);
+        color = lerp(color, lerp(accent, 1.0, 0.6), knob);
+        alpha = max(max(alpha, track), knob);
+    }
+    return float4(color, alpha) * fillGain;
 }

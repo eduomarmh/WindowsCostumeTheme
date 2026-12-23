@@ -1,10 +1,13 @@
 #pragma once
 
+#include "audio/Spectrum.h"
+
 namespace costume {
 
 struct SoundLevels {
     float bass = 0;    // 0..1, follows the beat
     float treble = 0;  // 0..1, follows voices, cymbals and strings
+    SpectrumBars bars{};
 };
 
 // Turns samples into smooth levels. Quiet and loud music move the wallpaper alike, because each band is measured
@@ -17,7 +20,7 @@ public:
     // Lets the levels fall while nothing is playing.
     void Rest(float seconds) noexcept;
 
-    SoundLevels Levels() const noexcept { return {bass_.level, treble_.level}; }
+    SoundLevels Levels() const noexcept { return {bass_.level, treble_.level, {}}; }
 
 private:
     struct Band {

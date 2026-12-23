@@ -61,6 +61,8 @@ constexpr std::array<Entry, static_cast<std::size_t>(Str::Count)> kTable{{
     {L"Depth, light and clicks on the crystal", L"العمق والإضاءة والنقر على البلورة"},
     {L"React to music", L"التفاعل مع الموسيقى"},
     {L"Only measures loudness, nothing is recorded", L"يقيس شدة الصوت فقط ولا يسجل أي شيء"},
+    {L"Music card", L"بطاقة الموسيقى"},
+    {L"Shows the current song with its controls", L"تعرض الأغنية الحالية مع أزرار التحكم"},
     {L"Winter", L"أجواء الشتاء"},
     {L"Snow falls and slowly piles up on the frames", L"يتساقط الثلج ويتراكم تدريجيا فوق الإطارات"},
     {L"Snowfall", L"كثافة الثلج"},

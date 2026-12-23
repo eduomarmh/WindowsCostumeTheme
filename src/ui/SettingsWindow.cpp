@@ -191,6 +191,7 @@ std::vector<Row> SettingsWindow::BuildRows() {
                 {Str::ParticlesLabel, Str::ParticlesHint, Bind(&Settings::particles)},
                 {Str::ParallaxLabel, Str::ParallaxHint, Bind(&Settings::pointerParallax)},
                 {Str::SoundLabel, Str::SoundHint, Bind(&Settings::soundReactive)},
+                {Str::MusicLabel, Str::MusicHint, Bind(&Settings::showMusic)},
                 {Str::WinterLabel, Str::WinterHint, Bind(&Settings::winter)},
                 {Str::SnowfallLabel, Str::SnowfallHint, Bind(&Settings::snowfall)},
             };
