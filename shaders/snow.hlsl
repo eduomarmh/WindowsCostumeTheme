@@ -64,7 +64,7 @@ FlakeVaryings VsFlake(uint id : SV_VertexID, uint instance : SV_InstanceID)
 
     float closeness = nearLayer > 0.5 ? 1.0 + b * 0.8 : c * c;
     float radius = nearLayer > 0.5 ? lerp(8.0, 15.0, b) : lerp(2.3, 8.5, closeness);
-    float life = frac(Cycle(lerp(0.045, 0.105, saturate(closeness)) * lerp(0.85, 1.15, b)) + a);
+    float life = frac(Cycle(lerp(0.060, 0.140, saturate(closeness)) * lerp(0.85, 1.15, b)) + a);
 
     float sway = sin(6.2832 * Cycle(lerp(0.06, 0.17, b)) + seed) * lerp(8.0, 30.0, saturate(closeness));
     float2 screen = float2(frac(c * 7.31 + a * 3.7) * 1.3 - 0.05 - life * 0.16, life * 1.1 - 0.05);

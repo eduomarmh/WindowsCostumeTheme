@@ -26,6 +26,9 @@ public:
 
     // Returns true when the state changed. An idle surface shows a current still image afterwards.
     bool SetActivity(Activity activity);
+    // Fewer frames are enough while the user works in another window.
+    void SetRelaxed(bool relaxed);
+
     Activity State() const noexcept { return activity_; }
 
     // Draws the next frame of the animation, or refreshes a still image. Both throw when the device is lost.
@@ -39,6 +42,7 @@ public:
 
 private:
     void Begin(const Settings& settings, bool iconsVisible, int taskbarHeight);
+    void ConfigurePacer();
     void PlaceButton(const DesktopHost& desktop, const Settings& settings);
     void Draw(float deltaSeconds, bool still);
     Point PointerPosition() const;
@@ -47,6 +51,9 @@ private:
     WallpaperWindow window_;
     HotspotWindow button_;
     FramePacer pacer_;
+    ULONGLONG lastDraw_ = 0;
+    int frameRate_ = 0;
+    bool relaxed_ = false;
     Activity activity_ = Activity::Suspended;
 };
 

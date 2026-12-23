@@ -41,7 +41,7 @@ bool IsApplicationWindow(HWND window) {
 
 struct ScreenScan {
     HMONITOR monitor = nullptr;
-    RECT workArea{};
+    HRGN visible = nullptr;  // What the windows above leave of the desktop.
     bool anyWindow = false;
     bool covered = false;
 };
@@ -57,8 +57,9 @@ BOOL CALLBACK ScanWindow(HWND window, LPARAM param) {
         return TRUE;
     }
     scan.anyWindow = true;
-    scan.covered = scan.covered || (rect.left <= scan.workArea.left && rect.top <= scan.workArea.top &&
-                                    rect.right >= scan.workArea.right && rect.bottom >= scan.workArea.bottom);
+    const HRGN region = CreateRectRgnIndirect(&rect);
+    scan.covered = CombineRgn(scan.visible, scan.visible, region, RGN_DIFF) == NULLREGION;
+    DeleteObject(region);
     return scan.covered ? FALSE : TRUE;
 }
 
@@ -68,8 +69,10 @@ ScreenScan ScanDisplay(HMONITOR monitor) {
     MONITORINFO info{};
     info.cbSize = sizeof(info);
     GetMonitorInfoW(scan.monitor, &info);
-    scan.workArea = info.rcWork;
+    scan.visible = CreateRectRgnIndirect(&info.rcWork);
     EnumWindows(ScanWindow, reinterpret_cast<LPARAM>(&scan));
+    DeleteObject(scan.visible);
+    scan.visible = nullptr;
     return scan;
 }
 
@@ -78,7 +81,9 @@ bool OnBattery() {
     return GetSystemPowerStatus(&status) && status.ACLineStatus == 0;
 }
 
-bool DesktopHasFocus() {
+}  // namespace
+
+bool ActivityMonitor::DesktopHasFocus() {
     const HWND foreground = GetForegroundWindow();
     if (DesktopHost::IsDesktopWindow(foreground)) {
         return true;
@@ -88,8 +93,6 @@ bool DesktopHasFocus() {
     GetWindowThreadProcessId(foreground, &process);
     return process == GetCurrentProcessId();
 }
-
-}  // namespace
 
 ActivityMonitor::ActivityMonitor(HWND notifyWindow, UINT changeMessage) : notifyWindow_(notifyWindow) {
     g_target = notifyWindow;

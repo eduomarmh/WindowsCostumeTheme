@@ -301,7 +301,7 @@ void SceneRenderer::Advance(const FrameInput& input) {
 
     if (settings_.winter) {
         snowCover_ = std::max(snowCover_, kInitialSnowCover);
-        snowCover_ = std::min(snowCover_ + dt / kSnowPileSeconds, 1.0f);
+        snowCover_ = std::min(snowCover_ + input.sinceLastFrame / kSnowPileSeconds, 1.0f);
     } else {
         snowCover_ = input.still ? 0.0f : std::max(snowCover_ - dt / kSnowMeltSeconds, 0.0f);
     }

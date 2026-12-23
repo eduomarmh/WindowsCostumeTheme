@@ -20,7 +20,8 @@ and matching settings for a floating taskbar and Start menu.
 
 The program is a single native executable that draws with Direct3D 11.
 
-- The animation stops as soon as another window is active. Only the clock is refreshed, once per minute.
+- The animation stops as soon as another window is active. Only the clock is refreshed, once per minute. It can also
+  continue, at 30 frames per second, for as long as a part of the desktop is visible.
 - Nothing is drawn while a window covers the screen, the session is locked or the display is off.
 - Frames follow the refresh cycle of the display, and every motion loops without a visible restart.
 - The energy saving GPU is preferred, and the process runs with reduced priority.

@@ -25,6 +25,8 @@ public:
 
     Activity Evaluate(const Settings& settings, HMONITOR display) const;
 
+    static bool DesktopHasFocus();
+
     // False while the session is locked or the displays are asleep.
     bool ScreenVisible() const noexcept { return displayOn_ && !sessionLocked_; }
 

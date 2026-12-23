@@ -78,7 +78,7 @@ void Run(int argc, char** argv) {
         // The scene clamps long steps, so time advances through frames that are never read back.
         while (time < target - 0.0005f) {
             const float step = std::min(target - time, 0.1f);
-            scene.Render(view.Get(), {step, {}});
+            scene.Render(view.Get(), {step, {}, false, step});
             time += step;
         }
         scene.Render(view.Get(), {});

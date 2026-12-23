@@ -6,6 +6,11 @@
 #include <utility>
 
 namespace costume {
+namespace {
+
+constexpr int kRelaxedFrameRate = 30;
+
+}  // namespace
 
 DisplaySurface::DisplaySurface(const DisplayInfo& display, std::function<void()> iconButtonClicked)
     : display_(display),
@@ -44,7 +49,8 @@ bool DisplaySurface::StartPreview(const Settings& settings) {
 void DisplaySurface::Begin(const Settings& settings, bool iconsVisible, int taskbarHeight) {
     window_.StartRendering(settings, static_cast<UINT>(std::max(taskbarHeight, 0)));
     window_.Scene()->SetIconsVisible(iconsVisible);
-    pacer_.Configure(display_.refreshRate, settings.frameRate);
+    frameRate_ = settings.frameRate;
+    ConfigurePacer();
     // The first frame is drawn immediately, so the desktop never shows an empty surface.
     Draw(0, false);
 }
@@ -62,7 +68,8 @@ void DisplaySurface::PlaceButton(const DesktopHost& desktop, const Settings& set
 
 void DisplaySurface::ApplySettings(const DesktopHost& desktop, const Settings& settings) {
     window_.Scene()->ApplySettings(settings);
-    pacer_.Configure(display_.refreshRate, settings.frameRate);
+    frameRate_ = settings.frameRate;
+    ConfigurePacer();
     if (desktop.IconView() && settings.showIconButton != (button_.Handle() != nullptr)) {
         PlaceButton(desktop, settings);
     }
@@ -94,6 +101,17 @@ bool DisplaySurface::SetActivity(Activity activity) {
     return true;
 }
 
+void DisplaySurface::SetRelaxed(bool relaxed) {
+    if (relaxed_ != relaxed) {
+        relaxed_ = relaxed;
+        ConfigurePacer();
+    }
+}
+
+void DisplaySurface::ConfigurePacer() {
+    pacer_.Configure(display_.refreshRate, relaxed_ ? std::min(frameRate_, kRelaxedFrameRate) : frameRate_);
+}
+
 Point DisplaySurface::PointerPosition() const {
     POINT cursor{};
     GetCursorPos(&cursor);
@@ -109,7 +127,12 @@ void DisplaySurface::Draw(float deltaSeconds, bool still) {
     SYSTEMTIME now{};
     GetLocalTime(&now);
     window_.Scene()->UpdateClock(now);
-    window_.RenderFrame({deltaSeconds, PointerPosition(), still}, pacer_.SyncInterval());
+
+    // Snow keeps settling while the wallpaper is paused.
+    const ULONGLONG tick = GetTickCount64();
+    const float sinceLastDraw = lastDraw_ ? static_cast<float>(tick - lastDraw_) / 1000.0f : 0.0f;
+    lastDraw_ = tick;
+    window_.RenderFrame({deltaSeconds, PointerPosition(), still, sinceLastDraw}, pacer_.SyncInterval());
 }
 
 }  // namespace costume

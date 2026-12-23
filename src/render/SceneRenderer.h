@@ -15,6 +15,7 @@ struct FrameInput {
     float deltaSeconds = 0;
     Point pointer;       // -1..1 on both axes, relative to the screen center.
     bool still = false;  // The frame stays on screen, so animations that lead to a final state are completed.
+    float sinceLastFrame = 0;  // Real time, including pauses.
 };
 
 // A little snow is there from the start, the rest arrives while the wallpaper is watched.
