@@ -51,12 +51,14 @@ configure_file(src/version.h.in ${CMAKE_BINARY_DIR}/generated/version.h @ONLY)
 add_executable(WindowsCostumeTheme WIN32
     src/app/main.cpp
     src/app/Application.cpp
+    src/app/DisplaySurface.cpp
     src/app/Timing.cpp
     src/app/WallpaperWindow.cpp
     src/desktop/ActivityMonitor.cpp
     src/desktop/Autostart.cpp
     src/desktop/DesktopHost.cpp
     src/desktop/DesktopIcons.cpp
+    src/desktop/Displays.cpp
     src/desktop/HotspotWindow.cpp
     src/desktop/TrayIcon.cpp
     src/ui/Canvas.cpp

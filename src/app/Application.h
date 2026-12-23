@@ -1,16 +1,16 @@
 #pragma once
 
+#include "app/DisplaySurface.h"
 #include "app/Timing.h"
-#include "app/WallpaperWindow.h"
 #include "core/Settings.h"
 #include "desktop/ActivityMonitor.h"
 #include "desktop/DesktopHost.h"
 #include "desktop/DesktopIcons.h"
-#include "desktop/HotspotWindow.h"
 #include "desktop/TrayIcon.h"
 #include "ui/SettingsWindow.h"
 
 #include <memory>
+#include <vector>
 
 namespace costume {
 
@@ -47,16 +47,19 @@ private:
     void CreateController();
     void StartWallpaper();
     void StopWallpaper();
-    bool AttachToDesktop();
-    void PlaceHotspot();
+    bool CreateSurfaces();
+    std::vector<DisplayInfo> WantedDisplays() const;
+    void OnDisplaysChanged();
     void RetryLater();
     void HandleGraphicsFailure(const char* operation);
 
     void UpdateActivity();
-    void ConfigurePacer();
     void OnClock();
-    void OnFrameDue();
-    void DrawFrame(float deltaSeconds);
+    void DrawFrame(DisplaySurface& surface);
+
+    // Runs a drawing operation on every surface and recovers when the graphics device fails.
+    template <typename Operation>
+    bool ForEachSurface(Operation&& operation);
     void ScheduleClock();
 
     void OpenSettings();
@@ -72,16 +75,13 @@ private:
 
     DesktopHost desktop_;
     DesktopIcons icons_;
-    WallpaperWindow wallpaper_;
-    HotspotWindow hotspot_;
+    std::vector<std::unique_ptr<DisplaySurface>> surfaces_;
     ClockTimer clock_;
-    FramePacer pacer_;
     std::unique_ptr<ActivityMonitor> monitor_;
     std::unique_ptr<TrayIcon> tray_;
     std::unique_ptr<ui::SettingsWindow> settingsWindow_;
 
-    Activity activity_ = Activity::Suspended;
-    int framesUntilCheck_ = 0;
+    ULONGLONG nextActivityCheck_ = 0;
     int graphicsFailures_ = 0;
     bool iconsHiddenByUs_ = false;
     bool quitting_ = false;

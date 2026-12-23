@@ -6,7 +6,7 @@
 
 #include <shellapi.h>
 
-#include <array>
+#include <algorithm>
 #include <utility>
 
 namespace costume {
@@ -15,29 +15,25 @@ namespace {
 constexpr UINT kActivityChanged = WM_APP + 1;
 constexpr UINT kTrayEvent = WM_APP + 2;
 constexpr UINT kCloseSettings = WM_APP + 3;
+constexpr UINT kIconButtonClicked = WM_APP + 4;
 
 constexpr UINT_PTR kRetryTimer = 1;
 constexpr UINT_PTR kSaveTimer = 2;
 constexpr UINT_PTR kCoverTimer = 3;
+constexpr UINT_PTR kDisplayTimer = 4;
 constexpr UINT kRetryDelayMs = 1500;
 constexpr UINT kSaveDelayMs = 400;
 constexpr UINT kCoverCheckMs = 1000;
+constexpr UINT kDisplaySettleMs = 700;
+constexpr ULONGLONG kActivityCheckMs = 1000;
 
 // Longer than any frame, so it only matters when the display stops reporting.
 constexpr DWORD kFrameReadyTimeoutMs = 250;
 
+constexpr std::size_t kMaxWaitHandles = 16;
 constexpr int kMaxGraphicsFailures = 5;
 
 enum MenuCommand : UINT { kMenuToggle = 1, kMenuIcons, kMenuSettings, kMenuQuit };
-
-Point PointerPosition() {
-    POINT cursor{};
-    GetCursorPos(&cursor);
-    const float halfWidth = static_cast<float>(GetSystemMetrics(SM_CXSCREEN)) / 2;
-    const float halfHeight = static_cast<float>(GetSystemMetrics(SM_CYSCREEN)) / 2;
-    return {std::clamp(static_cast<float>(cursor.x) / halfWidth - 1, -1.0f, 1.0f),
-            std::clamp(static_cast<float>(cursor.y) / halfHeight - 1, -1.0f, 1.0f)};
-}
 
 SYSTEMTIME LocalTime() {
     SYSTEMTIME now{};
@@ -64,16 +60,7 @@ UINT RemoteCommandMessage() noexcept {
 
 Application::Application(const LaunchOptions& options)
     : options_(options),
-      settings_(store_.Load()),
-      hotspot_({[this] { SetIconsVisible(!icons_.Visible()); },
-                [this](bool hovered) {
-                    if (auto* scene = wallpaper_.Scene()) {
-                        scene->SetButtonHovered(hovered);
-                    }
-                    if (activity_ == Activity::Idle) {
-                        DrawFrame(0);
-                    }
-                }}) {
+      settings_(store_.Load()) {
     RunInBackgroundMode();
     CreateController();
     tray_ = std::make_unique<TrayIcon>(controller_, kTrayEvent, icon_, Text(Str::AppName, Language::English));
@@ -127,13 +114,50 @@ void Application::CreateController() {
 
 int Application::Run() {
     MSG message{};
+    std::vector<HANDLE> handles;
+    std::vector<DisplaySurface*> running;
     while (!quitting_) {
-        // While animating, the display itself sets the pace. Otherwise the thread sleeps until something happens.
-        const bool running = activity_ == Activity::Running;
-        const std::array<HANDLE, 2> handles{clock_.Handle(), wallpaper_.FrameReady()};
-        const DWORD count = running && handles[1] ? 2 : 1;
-        const DWORD timeout = !running ? INFINITE : handles[1] ? kFrameReadyTimeoutMs : pacer_.FrameMilliseconds();
-        const DWORD wake = MsgWaitForMultipleObjectsEx(count, handles.data(), timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        // While animating, the displays set the pace. Otherwise the thread sleeps until something happens.
+        handles.assign(1, clock_.Handle());
+        running.clear();
+        DWORD timeout = INFINITE;
+        bool paced = true;
+        for (const auto& surface : surfaces_) {
+            if (surface->State() != Activity::Running || handles.size() == kMaxWaitHandles) {
+                continue;
+            }
+            running.push_back(surface.get());
+            if (const HANDLE ready = surface->FrameReady()) {
+                handles.push_back(ready);
+                timeout = std::min(timeout, kFrameReadyTimeoutMs);
+            } else {
+                paced = false;
+                timeout = std::min(timeout, surface->FrameMilliseconds());
+            }
+        }
+        if (!paced) {
+            handles.resize(1);
+        }
+
+        const DWORD count = static_cast<DWORD>(handles.size());
+        const DWORD wake =
+            MsgWaitForMultipleObjectsEx(count, handles.data(), timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+
+        // Frames come first: handling a message may replace the surfaces collected above.
+        if (wake == WAIT_OBJECT_0) {
+            OnClock();
+        } else if (wake > WAIT_OBJECT_0 && wake < WAIT_OBJECT_0 + count) {
+            DrawFrame(*running[wake - WAIT_OBJECT_0 - 1]);
+        } else if (wake == WAIT_TIMEOUT) {
+            ForEachSurface([](DisplaySurface& surface) {
+                if (surface.State() == Activity::Running) {
+                    surface.DrawNextFrame();
+                }
+            });
+        }
+        if (!running.empty() && GetTickCount64() >= nextActivityCheck_) {
+            UpdateActivity();
+        }
 
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
             if (message.message == WM_QUIT) {
@@ -145,73 +169,85 @@ int Application::Run() {
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
-        if (wake == WAIT_OBJECT_0) {
-            OnClock();
-        } else if (wake == WAIT_TIMEOUT || (count == 2 && wake == WAIT_OBJECT_0 + 1)) {
-            OnFrameDue();
-        }
     }
     return 0;
 }
 
-void Application::ConfigurePacer() {
-    DEVMODEW mode{};
-    mode.dmSize = sizeof(mode);
-    EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode);
-    pacer_.Configure(static_cast<int>(mode.dmDisplayFrequency), settings_.frameRate);
+template <typename Operation>
+bool Application::ForEachSurface(Operation&& operation) {
+    try {
+        for (const auto& surface : surfaces_) {
+            operation(*surface);
+        }
+        return true;
+    } catch (const HResultError& error) {
+        HandleGraphicsFailure(error.what());
+        return false;
+    }
 }
 
 void Application::StartWallpaper() {
-    if (!wallpaper_.Create() || !AttachToDesktop()) {
-        RetryLater();
-        return;
-    }
     try {
-        wallpaper_.StartRendering(settings_);
+        if (!CreateSurfaces()) {
+            StopWallpaper();
+            RetryLater();
+            return;
+        }
     } catch (const HResultError& error) {
         HandleGraphicsFailure(error.what());
         return;
     }
-    wallpaper_.Scene()->SetIconsVisible(icons_.Visible());
-    PlaceHotspot();
-    ConfigurePacer();
-
-    // The first frame is drawn immediately, so the desktop never shows an empty surface.
-    DrawFrame(0);
-    activity_ = Activity::Suspended;
     UpdateActivity();
+}
+
+std::vector<DisplayInfo> Application::WantedDisplays() const {
+    auto displays = EnumerateDisplays();
+    if (displays.size() > 1 && (options_.preview || !settings_.allDisplays)) {
+        displays.resize(1);
+    }
+    return displays;
+}
+
+bool Application::CreateSurfaces() {
+    surfaces_.clear();
+    if (!options_.preview) {
+        if (!desktop_.Locate()) {
+            return false;
+        }
+        icons_.Bind(desktop_.IconView());
+    }
+    for (const auto& display : WantedDisplays()) {
+        auto surface = std::make_unique<DisplaySurface>(display, [this] {
+            // Posted, because the action may replace the window that is reporting the click.
+            PostMessageW(controller_, kIconButtonClicked, 0, 0);
+        });
+        const bool started = options_.preview ? surface->StartPreview(settings_)
+                                              : surface->StartOnDesktop(desktop_, settings_, icons_.Visible());
+        if (!started) {
+            return false;
+        }
+        surfaces_.push_back(std::move(surface));
+    }
+    return !surfaces_.empty();
 }
 
 void Application::StopWallpaper() {
     KillTimer(controller_, kRetryTimer);
     KillTimer(controller_, kCoverTimer);
     clock_.Stop();
-    hotspot_.Destroy();
-    wallpaper_.Destroy();
-    activity_ = Activity::Suspended;
+    surfaces_.clear();
     desktop_.RepaintDesktop();
 }
 
-bool Application::AttachToDesktop() {
-    if (options_.preview) {
-        constexpr int kWidth = 1280;
-        constexpr int kHeight = 720;
-        return SetWindowPos(wallpaper_.Handle(), HWND_TOP, 0, 0, kWidth, kHeight, SWP_SHOWWINDOW) != 0;
-    }
-    if (!desktop_.Locate()) {
-        return false;
-    }
-    icons_.Bind(desktop_.IconView());
-    return desktop_.AttachWallpaper(wallpaper_.Handle(), DesktopHost::PrimaryMonitorRect());
-}
-
-void Application::PlaceHotspot() {
-    hotspot_.Destroy();
-    if (options_.preview || !settings_.showIconButton || !wallpaper_.Scene()) {
-        return;
-    }
-    if (hotspot_.Create()) {
-        desktop_.AttachOverlay(hotspot_.Handle(), wallpaper_.Scene()->ToPixels(layout::kIconButton));
+void Application::OnDisplaysChanged() {
+    const auto displays = WantedDisplays();
+    const bool same = std::equal(surfaces_.begin(), surfaces_.end(), displays.begin(), displays.end(),
+                                 [](const auto& surface, const DisplayInfo& display) {
+                                     return surface->Alive() && surface->Display().SamePlacement(display);
+                                 });
+    if (settings_.wallpaperEnabled && !same) {
+        StopWallpaper();
+        StartWallpaper();
     }
 }
 
@@ -233,85 +269,57 @@ void Application::HandleGraphicsFailure(const char* operation) {
 }
 
 void Application::UpdateActivity() {
-    if (!wallpaper_.Scene()) {
+    if (surfaces_.empty()) {
         return;
     }
-    if (!wallpaper_.Alive()) {
-        StopWallpaper();
-        RetryLater();
+    nextActivityCheck_ = GetTickCount64() + kActivityCheckMs;
+
+    bool changed = false;
+    bool suspended = false;
+    const bool drawn = ForEachSurface([&](DisplaySurface& surface) {
+        if (!surface.Alive()) {
+            throw HResultError(E_HANDLE, "The desktop was replaced");
+        }
+        const Activity next =
+            options_.preview ? Activity::Running : monitor_->Evaluate(settings_, surface.Display().monitor);
+        changed |= surface.SetActivity(next);
+        suspended |= next == Activity::Suspended;
+    });
+    if (!drawn || !changed) {
         return;
     }
 
-    framesUntilCheck_ = settings_.frameRate;
-    const Activity next = options_.preview ? Activity::Running : monitor_->Evaluate(settings_);
-    if (next == activity_) {
-        return;
-    }
-    const Activity previous = std::exchange(activity_, next);
-
-    // No event is raised when a window is maximized without changing focus, so this policy checks once a second.
-    if (settings_.pausePolicy == PausePolicy::WhenCovered && next == Activity::Suspended) {
+    // Restoring a window that covers a display does not always change the focus, which is the event we rely on.
+    if (suspended && monitor_->ScreenVisible()) {
         SetTimer(controller_, kCoverTimer, kCoverCheckMs, nullptr);
     } else {
         KillTimer(controller_, kCoverTimer);
     }
-
-    switch (next) {
-        case Activity::Running:
-            clock_.Stop();
-            pacer_.Restart();
-            break;
-        case Activity::Idle:
-            DrawFrame(0);
-            ScheduleClock();
-            break;
-        case Activity::Suspended:
-            clock_.Stop();
-            break;
-    }
-    if (previous == Activity::Running) {
-        wallpaper_.TrimMemory();
-    }
+    ScheduleClock();
 }
 
 void Application::OnClock() {
-    if (activity_ == Activity::Idle) {
-        DrawFrame(0);
-        ScheduleClock();
-    }
-}
-
-void Application::OnFrameDue() {
-    if (activity_ != Activity::Running) {
-        return;
-    }
-    DrawFrame(pacer_.Step());
-    if (--framesUntilCheck_ <= 0) {
-        UpdateActivity();
-    }
-}
-
-void Application::DrawFrame(float deltaSeconds) {
-    auto* scene = wallpaper_.Scene();
-    if (!scene) {
-        return;
-    }
-    try {
-        scene->UpdateClock(LocalTime());
-        if (wallpaper_.RenderFrame({deltaSeconds, PointerPosition()}, pacer_.SyncInterval())) {
-            if (deltaSeconds > 0) {
-                graphicsFailures_ = 0;
-            }
-            return;
+    ForEachSurface([](DisplaySurface& surface) {
+        if (surface.State() == Activity::Idle) {
+            surface.DrawStill();
         }
-        HandleGraphicsFailure("Present");
+    });
+    ScheduleClock();
+}
+
+void Application::DrawFrame(DisplaySurface& surface) {
+    try {
+        surface.DrawNextFrame();
+        graphicsFailures_ = 0;
     } catch (const HResultError& error) {
         HandleGraphicsFailure(error.what());
     }
 }
 
 void Application::ScheduleClock() {
-    if (!settings_.showClock) {
+    const bool idle = std::any_of(surfaces_.begin(), surfaces_.end(),
+                                  [](const auto& surface) { return surface->State() == Activity::Idle; });
+    if (!settings_.showClock || !idle) {
         clock_.Stop();
         return;
     }
@@ -334,33 +342,20 @@ void Application::Change(const Settings& settings) {
         settings_.wallpaperEnabled ? StartWallpaper() : StopWallpaper();
         return;
     }
-    auto* scene = wallpaper_.Scene();
-    if (!scene) {
+    if (previous.allDisplays != settings_.allDisplays) {
+        OnDisplaysChanged();
         return;
     }
-    try {
-        scene->ApplySettings(settings_);
-    } catch (const HResultError& error) {
-        HandleGraphicsFailure(error.what());
-        return;
+    if (ForEachSurface([this](DisplaySurface& surface) { surface.ApplySettings(desktop_, settings_); })) {
+        UpdateActivity();
+        ScheduleClock();
     }
-    if (previous.showIconButton != settings_.showIconButton) {
-        PlaceHotspot();
-    }
-    ConfigurePacer();
-    activity_ = activity_ == Activity::Running ? Activity::Running : Activity::Suspended;
-    UpdateActivity();
 }
 
 void Application::SetIconsVisible(bool visible) {
     icons_.SetVisible(visible);
     iconsHiddenByUs_ = !visible;
-    if (auto* scene = wallpaper_.Scene()) {
-        scene->SetIconsVisible(icons_.Visible());
-        if (activity_ == Activity::Idle) {
-            DrawFrame(0);
-        }
-    }
+    ForEachSurface([this](DisplaySurface& surface) { surface.SetIconsVisible(icons_.Visible()); });
     if (settingsWindow_) {
         settingsWindow_->Refresh();
     }
@@ -469,6 +464,9 @@ LRESULT Application::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
                 OpenSettings();
             }
             return 0;
+        case kIconButtonClicked:
+            SetIconsVisible(!icons_.Visible());
+            return 0;
         case kCloseSettings:
             settingsWindow_.reset();
             UpdateActivity();
@@ -484,13 +482,14 @@ LRESULT Application::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
                 store_.Save(settings_);
             } else if (wParam == kCoverTimer) {
                 UpdateActivity();
+            } else if (wParam == kDisplayTimer) {
+                KillTimer(controller_, kDisplayTimer);
+                OnDisplaysChanged();
             }
             return 0;
         case WM_DISPLAYCHANGE:
-            if (settings_.wallpaperEnabled) {
-                StopWallpaper();
-                RetryLater();
-            }
+            // Connecting a display raises several of these, the last one describes the final arrangement.
+            SetTimer(controller_, kDisplayTimer, kDisplaySettleMs, nullptr);
             return 0;
         case WM_QUERYENDSESSION:
             return TRUE;

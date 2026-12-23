@@ -24,6 +24,8 @@ constexpr std::array<Entry, static_cast<std::size_t>(Str::Count)> kTable{{
     {L"Arabic", L"العربية"},
     {L"Animated wallpaper", L"الخلفية المتحركة"},
     {L"Turn off to return to your Windows wallpaper", L"عند إيقافها تعود خلفية ويندوز الأصلية"},
+    {L"All displays", L"كل الشاشات"},
+    {L"Turn off to use the main display only", L"عند الإيقاف تظهر على الشاشة الرئيسية فقط"},
     {L"Start with Windows", L"التشغيل مع ويندوز"},
     {L"Launch quietly when you sign in", L"يبدأ البرنامج تلقائيا عند تسجيل الدخول"},
     {L"Icon button on the wallpaper", L"زر الأيقونات على الخلفية"},

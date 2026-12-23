@@ -48,7 +48,7 @@ struct ScreenScan {
 
 BOOL CALLBACK ScanWindow(HWND window, LPARAM param) {
     auto& scan = *reinterpret_cast<ScreenScan*>(param);
-    if (!IsApplicationWindow(window) || MonitorFromWindow(window, MONITOR_DEFAULTTONULL) != scan.monitor) {
+    if (!IsApplicationWindow(window) || MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) != scan.monitor) {
         return TRUE;
     }
     RECT rect{};
@@ -62,9 +62,9 @@ BOOL CALLBACK ScanWindow(HWND window, LPARAM param) {
     return scan.covered ? FALSE : TRUE;
 }
 
-ScreenScan ScanPrimaryMonitor() {
+ScreenScan ScanDisplay(HMONITOR monitor) {
     ScreenScan scan;
-    scan.monitor = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    scan.monitor = monitor;
     MONITORINFO info{};
     info.cbSize = sizeof(info);
     GetMonitorInfoW(scan.monitor, &info);
@@ -127,14 +127,13 @@ void CALLBACK ActivityMonitor::OnShellEvent(HWINEVENTHOOK, DWORD, HWND, LONG obj
     }
 }
 
-Activity ActivityMonitor::Evaluate(const Settings& settings) const {
-    if (!displayOn_ || sessionLocked_) {
+Activity ActivityMonitor::Evaluate(const Settings& settings, HMONITOR display) const {
+    if (!ScreenVisible()) {
         return Activity::Suspended;
     }
 
-    const auto scan = ScanPrimaryMonitor();
-    const bool hasFocus = DesktopHasFocus();
-    if (scan.covered && !hasFocus) {
+    const auto scan = ScanDisplay(display);
+    if (scan.covered) {
         return Activity::Suspended;
     }
     if (settings.pauseOnBattery && OnBattery()) {
@@ -143,7 +142,7 @@ Activity ActivityMonitor::Evaluate(const Settings& settings) const {
     if (settings.pausePolicy == PausePolicy::WhenCovered) {
         return Activity::Running;
     }
-    return hasFocus || !scan.anyWindow ? Activity::Running : Activity::Idle;
+    return !scan.anyWindow || DesktopHasFocus() ? Activity::Running : Activity::Idle;
 }
 
 bool ActivityMonitor::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) {

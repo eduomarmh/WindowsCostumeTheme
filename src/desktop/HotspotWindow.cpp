@@ -23,7 +23,11 @@ bool HotspotWindow::Create() {
 
     window_ = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, kClassName, L"", WS_POPUP, 0, 0, 1,
                               1, nullptr, nullptr, instance, this);
-    return window_ && SetLayeredWindowAttributes(window_, 0, kHitTestAlpha, LWA_ALPHA);
+    return window_ && MakeInvisible();
+}
+
+bool HotspotWindow::MakeInvisible() const noexcept {
+    return SetLayeredWindowAttributes(window_, 0, kHitTestAlpha, LWA_ALPHA) != 0;
 }
 
 void HotspotWindow::Destroy() noexcept {

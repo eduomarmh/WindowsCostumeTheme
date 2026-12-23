@@ -3,7 +3,7 @@
 Texture2D baseMap : register(t0);
 Texture2D ribbonMap : register(t1);
 Texture2D controlMap : register(t2);  // r emissive, g crystal depth, b violet, a blurred glow
-SamplerState linearClamp : register(s0);
+SamplerState linearMirror : register(s1);
 
 struct Varyings
 {
@@ -15,8 +15,8 @@ Varyings VsMain(uint id : SV_VertexID)
 {
     float2 corner = float2(id & 1, id >> 1);
     Varyings o;
-    o.art = corner * artSize;
-    o.position = ArtToClip(o.art);
+    o.position = float4(corner * 2.0 - 1.0, 0.0, 1.0);
+    o.art = (o.position.xy - artToClip.zw) / artToClip.xy;
     return o;
 }
 
@@ -37,17 +37,17 @@ float RibbonOffset(float x, float phase)
 float3 SampleRibbon(float2 p, float weight, float phase)
 {
     p.y += RibbonOffset(p.x, phase) * weight * motion;
-    return ribbonMap.Sample(linearClamp, p / artSize).rgb;
+    return ribbonMap.Sample(linearMirror, p / artSize).rgb;
 }
 
 float4 PsMain(Varyings i) : SV_Target
 {
     float2 p = i.art;
-    float depth = controlMap.Sample(linearClamp, p / artSize).g;
+    float depth = controlMap.Sample(linearMirror, p / artSize).g;
     float2 uv = (p - CrystalOffset(p, depth)) / artSize;
 
-    float3 color = baseMap.Sample(linearClamp, uv).rgb;
-    float4 control = controlMap.Sample(linearClamp, uv);
+    float3 color = baseMap.Sample(linearMirror, uv).rgb;
+    float4 control = controlMap.Sample(linearMirror, uv);
     float beat = Beat(p) * glow;
 
     float right = smoothstep(1800.0, 2250.0, p.x);
@@ -69,8 +69,12 @@ float4 PsMain(Varyings i) : SV_Target
 
     color = Recolor(color + ribbon);
 
-    float2 centered = p / artSize - 0.5;
+    float2 centered = saturate(p / artSize) - 0.5;
     color *= 1.0 - dot(centered, centered) * 0.35;
+
+    // Displays that are much wider or taller than the artwork show a mirrored continuation that fades away.
+    float2 outside = max(max(-p, p - artSize), 0.0);
+    color *= exp(-(outside.x / 420.0 + outside.y / 140.0));
     color += (Hash2(i.position.xy) - 0.5) / 255.0;
     return float4(color, 1.0);
 }

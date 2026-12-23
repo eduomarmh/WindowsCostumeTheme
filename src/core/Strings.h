@@ -17,6 +17,8 @@ enum class Str {
     Arabic,
     EnabledLabel,
     EnabledHint,
+    AllDisplaysLabel,
+    AllDisplaysHint,
     StartupLabel,
     StartupHint,
     IconButtonLabel,

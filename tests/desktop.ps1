@@ -15,6 +15,8 @@ public static class Shell {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr window);
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
@@ -77,6 +79,18 @@ try {
     }
     Write-Host "Samples lit by the artwork: $energy"
     if ($energy -lt 100) { throw 'The artwork is not visible on the desktop' }
+
+    # The click target must stay invisible, otherwise it hides the button that is drawn below it.
+    $area = New-Object Shell+Rect
+    [void][Shell]::GetWindowRect([Shell]::FindOnDesktop('CostumeThemeHotspot'), [ref] $area)
+    $buttonLight = 0
+    for ($x = $area.Left; $x -lt $area.Right; $x++) {
+        for ($y = $area.Top; $y -lt $area.Bottom; $y++) {
+            if ($image.GetPixel($x, $y).G -gt 120) { $buttonLight++ }
+        }
+    }
+    Write-Host "Lit pixels of the icon button: $buttonLight"
+    if ($buttonLight -lt 40) { throw 'The icon button is covered' }
 
     [Shell]::Click([int]($size.Width * 0.6), [int]($size.Height * 0.4))
     Start-Sleep -Seconds 2

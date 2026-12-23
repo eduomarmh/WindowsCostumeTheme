@@ -31,6 +31,7 @@ inline constexpr std::size_t kMaxNameLength = 24;
 struct Settings {
     Language language = Language::English;
     bool wallpaperEnabled = true;
+    bool allDisplays = true;
 
     std::wstring displayName = L"Eng. Omar";
     bool showName = true;

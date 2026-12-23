@@ -22,8 +22,8 @@ public:
     // Creates the device, the scene and the swap chain. The window has its final size at this point.
     void StartRendering(const Settings& settings);
 
-    // Returns false when the graphics device is gone and StartRendering has to be called again.
-    bool RenderFrame(const FrameInput& input, UINT syncInterval);
+    // Throws HResultError when the graphics device is gone.
+    void RenderFrame(const FrameInput& input, UINT syncInterval);
 
     // Signaled when the display is ready for another frame. Null when the system does not support it.
     HANDLE FrameReady() const noexcept { return frameReady_.get(); }

@@ -38,6 +38,7 @@ template <typename Target, typename Visitor>
 void VisitFields(Target& s, Visitor&& visit) {
     visit("language", s.language, 0, 1);
     visit("wallpaper_enabled", s.wallpaperEnabled, 0, 1);
+    visit("all_displays", s.allDisplays, 0, 1);
     visit("display_name", s.displayName, 0, 0);
     visit("show_name", s.showName, 0, 1);
     visit("show_clock", s.showClock, 0, 1);

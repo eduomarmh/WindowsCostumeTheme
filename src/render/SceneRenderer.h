@@ -64,8 +64,7 @@ private:
     ID3D11DeviceContext* context_;
     UINT width_;
     UINT height_;
-    float scale_;
-    Point offset_;
+    layout::Placement placement_;
 
     ShaderCompiler compiler_;
     ShapeBaker baker_;
@@ -75,7 +74,7 @@ private:
     ComPtr<ID3D11PixelShader> scenePixel_, particlePixel_, neonPixel_, tracePixel_, orbitPixel_, panelPixel_;
     ComPtr<ID3D11Buffer> frameConstants_, quadConstants_;
     ComPtr<ID3D11BlendState> additive_, premultiplied_;
-    ComPtr<ID3D11SamplerState> sampler_;
+    ComPtr<ID3D11SamplerState> clampSampler_, mirrorSampler_;
     ComPtr<ID3D11RasterizerState> rasterizer_;
     ComPtr<ID3D11DepthStencilState> noDepth_;
     ComPtr<ID3D11ShaderResourceView> base_, ribbons_, control_;

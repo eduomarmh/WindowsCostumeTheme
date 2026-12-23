@@ -1,0 +1,53 @@
+#pragma once
+
+#include "app/Timing.h"
+#include "app/WallpaperWindow.h"
+#include "desktop/ActivityMonitor.h"
+#include "desktop/DesktopHost.h"
+#include "desktop/Displays.h"
+#include "desktop/HotspotWindow.h"
+
+#include <functional>
+
+namespace costume {
+
+// The wallpaper of one display: its window, its icon button and its own frame pacing.
+class DisplaySurface {
+public:
+    DisplaySurface(const DisplayInfo& display, std::function<void()> iconButtonClicked);
+
+    // Both functions place the window and start rendering. They return false when the desktop is not ready yet
+    // and throw HResultError when the graphics device cannot be used.
+    bool StartOnDesktop(const DesktopHost& desktop, const Settings& settings, bool iconsVisible);
+    bool StartPreview(const Settings& settings);
+
+    void ApplySettings(const DesktopHost& desktop, const Settings& settings);
+    void SetIconsVisible(bool visible);
+
+    // Returns true when the state changed. An idle surface shows a current still image afterwards.
+    bool SetActivity(Activity activity);
+    Activity State() const noexcept { return activity_; }
+
+    // Draws the next frame of the animation, or refreshes a still image. Both throw when the device is lost.
+    void DrawNextFrame() { Draw(pacer_.Step()); }
+    void DrawStill() { Draw(0); }
+
+    HANDLE FrameReady() const noexcept { return window_.FrameReady(); }
+    DWORD FrameMilliseconds() const noexcept { return pacer_.FrameMilliseconds(); }
+    bool Alive() const noexcept { return window_.Alive(); }
+    const DisplayInfo& Display() const noexcept { return display_; }
+
+private:
+    void Begin(const Settings& settings, bool iconsVisible);
+    void PlaceButton(const DesktopHost& desktop, const Settings& settings);
+    void Draw(float deltaSeconds);
+    Point PointerPosition() const;
+
+    DisplayInfo display_;
+    WallpaperWindow window_;
+    HotspotWindow button_;
+    FramePacer pacer_;
+    Activity activity_ = Activity::Suspended;
+};
+
+}  // namespace costume

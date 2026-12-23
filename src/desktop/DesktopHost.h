@@ -21,7 +21,6 @@ public:
     HWND IconView() const noexcept { return iconView_; }
 
     static bool IsDesktopWindow(HWND window) noexcept;
-    static RECT PrimaryMonitorRect() noexcept;
 
 private:
     HWND progman_ = nullptr;

@@ -24,6 +24,9 @@ public:
     bool Create();
     void Destroy() noexcept;
 
+    // Has to be called after every change of the parent, because the shell resets the transparency.
+    bool MakeInvisible() const noexcept;
+
     HWND Handle() const noexcept { return window_; }
 
 private:

@@ -102,9 +102,7 @@ SceneRenderer::SceneRenderer(const GraphicsDevice& graphics, UINT width, UINT he
       context_(graphics.Context()),
       width_(width),
       height_(height),
-      scale_(std::max(static_cast<float>(width) / layout::kArtWidth, static_cast<float>(height) / layout::kArtHeight)),
-      offset_{(static_cast<float>(width) - layout::kArtWidth * scale_) / 2,
-              (static_cast<float>(height) - layout::kArtHeight * scale_) / 2},
+      placement_(layout::FitArtwork(static_cast<float>(width), static_cast<float>(height))),
       compiler_(device_),
       baker_(device_, compiler_),
       settings_(settings) {
@@ -140,8 +138,10 @@ void SceneRenderer::CreatePipeline() {
     target.DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
     ThrowIfFailed(device_->CreateBlendState(&blend, &premultiplied_), "CreateBlendState");
 
-    const CD3D11_SAMPLER_DESC sampler(D3D11_DEFAULT);
-    ThrowIfFailed(device_->CreateSamplerState(&sampler, &sampler_), "CreateSamplerState");
+    CD3D11_SAMPLER_DESC sampler(D3D11_DEFAULT);
+    ThrowIfFailed(device_->CreateSamplerState(&sampler, &clampSampler_), "CreateSamplerState");
+    sampler.AddressU = sampler.AddressV = D3D11_TEXTURE_ADDRESS_MIRROR;
+    ThrowIfFailed(device_->CreateSamplerState(&sampler, &mirrorSampler_), "CreateSamplerState");
 
     CD3D11_RASTERIZER_DESC raster(D3D11_DEFAULT);
     raster.CullMode = D3D11_CULL_NONE;
@@ -154,7 +154,7 @@ void SceneRenderer::CreatePipeline() {
 
 void SceneRenderer::LoadArtwork() {
     // Nothing is gained from textures that hold more detail than the screen can show.
-    const float detail = std::min(scale_, 1.0f);
+    const float detail = std::min(placement_.scale, 1.0f);
     const auto sized = [detail](float share) {
         return ImageSize{static_cast<UINT>(layout::kArtWidth * detail * share),
                          static_cast<UINT>(layout::kArtHeight * detail * share)};
@@ -165,7 +165,7 @@ void SceneRenderer::LoadArtwork() {
 }
 
 BakedShape SceneRenderer::Bake(const VectorShape& shape, float range, float detail) const {
-    return baker_.Bake(context_, shape, range, scale_ * detail);
+    return baker_.Bake(context_, shape, range, placement_.scale * detail);
 }
 
 void SceneRenderer::BakeTraces() {
@@ -244,8 +244,8 @@ void SceneRenderer::UpdateClock(const SYSTEMTIME& now) {
 
 RECT SceneRenderer::ToPixels(const Box& box) const noexcept {
     const auto round = [](float value) { return static_cast<LONG>(std::lround(value)); };
-    return {round(box.left * scale_ + offset_.x), round(box.top * scale_ + offset_.y),
-            round(box.Right() * scale_ + offset_.x), round(box.Bottom() * scale_ + offset_.y)};
+    return {round(box.left * placement_.scale + placement_.offset.x), round(box.top * placement_.scale + placement_.offset.y),
+            round(box.Right() * placement_.scale + placement_.offset.x), round(box.Bottom() * placement_.scale + placement_.offset.y)};
 }
 
 void SceneRenderer::Advance(const FrameInput& input) {
@@ -263,15 +263,15 @@ void SceneRenderer::Advance(const FrameInput& input) {
 }
 
 void SceneRenderer::UploadFrameConstants() {
-    const float sx = 2.0f * scale_ / static_cast<float>(width_);
-    const float sy = -2.0f * scale_ / static_cast<float>(height_);
+    const float sx = 2.0f * placement_.scale / static_cast<float>(width_);
+    const float sy = -2.0f * placement_.scale / static_cast<float>(height_);
     const Rgb accent = kAccents[static_cast<std::size_t>(settings_.accent)];
 
     FrameConstants frame{};
     frame.artToClip[0] = sx;
     frame.artToClip[1] = sy;
-    frame.artToClip[2] = 2.0f * offset_.x / static_cast<float>(width_) - 1.0f;
-    frame.artToClip[3] = 1.0f - 2.0f * offset_.y / static_cast<float>(height_);
+    frame.artToClip[2] = 2.0f * placement_.offset.x / static_cast<float>(width_) - 1.0f;
+    frame.artToClip[3] = 1.0f - 2.0f * placement_.offset.y / static_cast<float>(height_);
     frame.artSize[0] = layout::kArtWidth;
     frame.artSize[1] = layout::kArtHeight;
     frame.parallax[0] = parallax_.x;
@@ -282,7 +282,7 @@ void SceneRenderer::UploadFrameConstants() {
     frame.time = static_cast<float>(elapsed_);
     frame.motion = Percent(settings_.motion);
     frame.glow = Percent(settings_.glow);
-    frame.pixelsPerUnit = scale_;
+    frame.pixelsPerUnit = placement_.scale;
     frame.particleGain = 0.4f + 0.6f * frame.glow;
     UpdateBuffer(context_, frameConstants_.Get(), frame);
 }
@@ -346,7 +346,8 @@ void SceneRenderer::Render(ID3D11RenderTargetView* target, const FrameInput& inp
     context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
     context_->VSSetConstantBuffers(0, ARRAYSIZE(constants), constants);
     context_->PSSetConstantBuffers(0, ARRAYSIZE(constants), constants);
-    context_->PSSetSamplers(0, 1, sampler_.GetAddressOf());
+    ID3D11SamplerState* samplers[] = {clampSampler_.Get(), mirrorSampler_.Get()};
+    context_->PSSetSamplers(0, ARRAYSIZE(samplers), samplers);
 
     DrawBackground();
     DrawQuad(tracePixel_.Get(), additive_.Get(), traces_.rect, traces_.range, {}, traces_.texture.Get());

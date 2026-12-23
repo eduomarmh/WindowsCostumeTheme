@@ -97,8 +97,4 @@ bool DesktopHost::IsDesktopWindow(HWND window) noexcept {
     return window && (HasClass(window, L"Progman") || HasClass(window, L"WorkerW"));
 }
 
-RECT DesktopHost::PrimaryMonitorRect() noexcept {
-    return {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
-}
-
 }  // namespace costume

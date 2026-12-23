@@ -148,6 +148,7 @@ std::vector<Row> SettingsWindow::BuildRows() {
             return {
                 {Str::LanguageLabel, Str::LanguageHint, std::move(language)},
                 {Str::EnabledLabel, Str::EnabledHint, Bind(&Settings::wallpaperEnabled)},
+                {Str::AllDisplaysLabel, Str::AllDisplaysHint, Bind(&Settings::allDisplays)},
                 {Str::StartupLabel, Str::StartupHint,
                  Toggle{[] { return autostart::IsEnabled(); },
                         [this](bool enabled) {

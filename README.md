@@ -12,6 +12,7 @@ and matching settings for a floating taskbar and Start menu.
 - **Clock and date** on a glass panel, in 12 or 24 hours, with English or Arabic dates.
 - **Icon button** that shows or hides the desktop icons. Files are never moved.
 - **Settings window** in English and Arabic: colors, motion, glow, particles, frame rate and pause rules.
+- **Several displays** of any shape, from portrait to ultrawide.
 - **Easy to turn off.** Disable it or quit from the tray icon and the original wallpaper is back.
 
 ## Performance
@@ -29,7 +30,8 @@ The program is a single native executable that draws with Direct3D 11.
 - Windows 11, 64-bit (Windows 10 version 1703 or later should work, but is not tested)
 - A GPU with Direct3D feature level 11.0
 
-The wallpaper is shown on the primary display. Other displays keep their Windows wallpaper.
+Every connected display gets its own copy, fitted to its shape and refresh rate. Displays can be added and removed while
+the program is running. An option limits the wallpaper to the main display.
 
 ## Usage
 

@@ -1,7 +1,7 @@
 #include "core/Settings.h"
 #include "core/Strings.h"
 #include "core/Text.h"
-#include "render/Geometry.h"
+#include "render/SceneLayout.h"
 #include "render/TextOutliner.h"
 
 #include <cmath>
@@ -78,6 +78,17 @@ void TextFitsItsBox() {
     CHECK(outliner.OutlineInBox(L"", 120, box).contours.empty());
 }
 
+void EssentialAreaIsAlwaysVisible() {
+    constexpr float kSizes[][2] = {{1920, 1080}, {1920, 1200}, {2560, 1440}, {3440, 1440}, {5120, 1440},
+                                   {1280, 1024}, {1080, 1920}, {1366, 768},  {800, 600}};
+    for (const auto& [width, height] : kSizes) {
+        const auto [scale, offset] = layout::FitArtwork(width, height);
+        const auto& area = layout::kEssential;
+        CHECK(area.left * scale + offset.x >= -0.5f && area.Right() * scale + offset.x <= width + 0.5f);
+        CHECK(area.top * scale + offset.y >= -0.5f && area.Bottom() * scale + offset.y <= height + 0.5f);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -86,6 +97,7 @@ int main() {
     NamesAreSanitized();
     EveryStringIsTranslated();
     TextFitsItsBox();
+    EssentialAreaIsAlwaysVisible();
     std::printf("%s\n", g_failures == 0 ? "All tests passed" : "Tests failed");
     return g_failures == 0 ? 0 : 1;
 }

@@ -79,13 +79,12 @@ void WallpaperWindow::StartRendering(const Settings& settings) {
                   "CreateRenderTargetView");
 }
 
-bool WallpaperWindow::RenderFrame(const FrameInput& input, UINT syncInterval) {
-    if (!scene_) {
-        return false;
-    }
+void WallpaperWindow::RenderFrame(const FrameInput& input, UINT syncInterval) {
     scene_->Render(target_.Get(), input);
     const HRESULT result = swapChain_->Present(syncInterval, 0);
-    return result != DXGI_ERROR_DEVICE_REMOVED && result != DXGI_ERROR_DEVICE_RESET;
+    if (result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET) {
+        throw HResultError(result, "Present");
+    }
 }
 
 void WallpaperWindow::TrimMemory() const {
