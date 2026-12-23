@@ -39,6 +39,10 @@ void DamagedSettingsFallBack() {
     CHECK(ParseSettings("motion=abc\nglow=12x\n") == Settings{});
     CHECK(ParseSettings("accent=99999999999999999999") == Settings{});
 
+    Settings defaults;
+    defaults.displayName = L"Sara";
+    CHECK(ParseSettings("motion=40", defaults).displayName == L"Sara");
+
     const auto clamped = ParseSettings("accent=400\r\nmotion=-7\r\nframe_rate=47\r\nlanguage=9");
     CHECK(clamped.accent == static_cast<int>(kAccents.size()) - 1);
     CHECK(clamped.motion == 0);

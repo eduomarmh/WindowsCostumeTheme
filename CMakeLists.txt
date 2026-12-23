@@ -35,13 +35,14 @@ add_library(costume_core STATIC
     src/core/Settings.cpp
     src/core/Strings.cpp
     src/core/Text.cpp
+    src/core/UserDefaults.cpp
     src/render/GraphicsDevice.cpp
     src/render/SceneRenderer.cpp
     src/render/ShaderCompiler.cpp
     src/render/ShapeBaker.cpp
     src/render/TextOutliner.cpp)
 target_link_libraries(costume_core PUBLIC
-    costume_options d3d11 dxgi dxguid dwrite windowscodecs ole32 shell32 uuid)
+    costume_options d3d11 dxgi dxguid dwrite windowscodecs ole32 secur32 shell32 uuid)
 
 set_source_files_properties(resources/assets.rc PROPERTIES OBJECT_DEPENDS
     "${CMAKE_SOURCE_DIR}/shaders/common.hlsli;${CMAKE_SOURCE_DIR}/shaders/scene.hlsl;${CMAKE_SOURCE_DIR}/shaders/particles.hlsl;${CMAKE_SOURCE_DIR}/shaders/overlay.hlsl;${CMAKE_SOURCE_DIR}/shaders/bake.hlsl;${CMAKE_SOURCE_DIR}/assets/base.jpg;${CMAKE_SOURCE_DIR}/assets/ribbons.jpg;${CMAKE_SOURCE_DIR}/assets/control.png;${CMAKE_SOURCE_DIR}/assets/orbitron.ttf;${CMAKE_SOURCE_DIR}/assets/app.png;${CMAKE_SOURCE_DIR}/assets/company.png")

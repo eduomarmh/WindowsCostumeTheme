@@ -33,7 +33,7 @@ struct Settings {
     bool wallpaperEnabled = true;
     bool allDisplays = true;
 
-    std::wstring displayName = L"Eng. Omar";
+    std::wstring displayName = L"Your Name";
     bool showName = true;
 
     bool showClock = true;
@@ -58,8 +58,9 @@ struct Settings {
 
 std::string SerializeSettings(const Settings& settings);
 
-// Unknown keys are ignored and out-of-range values are clamped, so a damaged file never blocks startup.
-Settings ParseSettings(std::string_view text);
+// Keys that are missing keep the value of defaults. Unknown keys are ignored and out-of-range values are clamped,
+// so a damaged file never blocks startup.
+Settings ParseSettings(std::string_view text, Settings defaults = {});
 
 class SettingsStore {
 public:
@@ -67,7 +68,7 @@ public:
 
     static std::filesystem::path DefaultPath();
 
-    Settings Load() const;
+    Settings Load(const Settings& defaults = {}) const;
     bool Save(const Settings& settings) const;
 
 private:

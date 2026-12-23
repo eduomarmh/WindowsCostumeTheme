@@ -43,6 +43,9 @@ Run `WindowsCostumeTheme.exe`, then click the tray icon to open the settings.
 | `--preview` | Draws into a normal window and leaves the desktop alone |
 | `--quit` | Closes the running instance |
 
+The first start takes the name, the language and the time format from the Windows account. Everything can be changed in
+the settings.
+
 Settings are stored in `%LOCALAPPDATA%\WindowsCostumeTheme\settings.ini`.
 
 ### Uninstall

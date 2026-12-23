@@ -102,8 +102,8 @@ std::string SerializeSettings(const Settings& settings) {
     return out;
 }
 
-Settings ParseSettings(std::string_view text) {
-    Settings settings;
+Settings ParseSettings(std::string_view text, Settings defaults) {
+    Settings settings = std::move(defaults);
     while (!text.empty()) {
         const auto lineEnd = text.find('\n');
         const auto line = text.substr(0, lineEnd);
@@ -129,15 +129,15 @@ std::filesystem::path SettingsStore::DefaultPath() {
     return path;
 }
 
-Settings SettingsStore::Load() const {
+Settings SettingsStore::Load(const Settings& defaults) const {
     std::error_code error;
     const auto size = std::filesystem::file_size(file_, error);
     if (error || size > kMaxFileSize) {
-        return {};
+        return defaults;
     }
     std::ifstream stream(file_, std::ios::binary);
     const std::string text{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
-    return ParseSettings(text);
+    return ParseSettings(text, defaults);
 }
 
 bool SettingsStore::Save(const Settings& settings) const {

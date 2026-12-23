@@ -2,6 +2,7 @@
 
 #include "core/Error.h"
 #include "core/Strings.h"
+#include "core/UserDefaults.h"
 #include "resource.h"
 
 #include <shellapi.h>
@@ -60,7 +61,7 @@ UINT RemoteCommandMessage() noexcept {
 
 Application::Application(const LaunchOptions& options)
     : options_(options),
-      settings_(store_.Load()) {
+      settings_(store_.Load(UserDefaults())) {
     RunInBackgroundMode();
     CreateController();
     tray_ = std::make_unique<TrayIcon>(controller_, kTrayEvent, icon_, Text(Str::AppName, Language::English));

@@ -1,6 +1,7 @@
 #include "ui/SettingsWindow.h"
 
 #include "core/Text.h"
+#include "core/UserDefaults.h"
 #include "desktop/Autostart.h"
 #include "resource.h"
 #include "version.h"
@@ -212,7 +213,7 @@ std::vector<Row> SettingsWindow::BuildRows() {
                  }}},
                 {Str::VersionLabel, Str::VersionHint, Caption{COSTUME_VERSION}},
                 {Str::ResetLabel, Str::ResetHint, Button{Str::ResetButton, [this] {
-                     Settings defaults;
+                     Settings defaults = UserDefaults();
                      defaults.language = host_.Current().language;
                      host_.Change(defaults);
                      SetWindowTextW(nameField_, defaults.displayName.c_str());

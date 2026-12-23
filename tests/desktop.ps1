@@ -70,7 +70,7 @@ if (-not (Select-String -Path $settings -Pattern '^show_icon_button=0$' -Quiet))
 Write-Host 'A mouse click changes a switch'
 & $Executable --quit
 if (-not $process.WaitForExit(5000)) { $process.Kill(); throw 'The settings window blocks closing' }
-if (-not (Select-String -Path $settings -Pattern '^display_name=Eng\. Omar$' -Quiet)) {
+if (-not (Select-String -Path $settings -Pattern '^display_name=.+' -Quiet)) {
     throw 'Opening the settings window changed the settings'
 }
 Write-Host 'Opening the settings window leaves the settings untouched'
