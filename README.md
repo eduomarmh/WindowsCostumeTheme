@@ -11,8 +11,10 @@ and matching settings for a floating taskbar and Start menu.
 - **Your name in neon**, written once and then kept lit while light circles its frame. Latin and Arabic names are supported.
 - **Clock and date** on a glass panel, in 12 or 24 hours, with English or Arabic dates.
 - **Icon button** that shows or hides the desktop icons. Files are never moved.
+- **Music card**: song, artist, cover, live spectrum and controls of any player that Windows shows in its media controls.
+  It appears while music plays and fades away afterwards.
 - **A living crystal**: it pulses with the music, lights up around the pointer and answers a click with a wave of energy.
-  Sound is only reduced to two loudness levels in memory. Nothing is recorded, stored or sent.
+  Sound is only reduced to loudness levels in memory. Nothing is recorded, stored or sent.
 - **Winter mode**: falling snow that piles up on the crystal, the frames, the clock, the letters and on open windows.
   The pointer pushes it aside. Off by default.
 - **Settings window** in English and Arabic: colors, motion, glow, particles, frame rate and pause rules.
