@@ -54,6 +54,16 @@ function Measure-Cpu([System.Diagnostics.Process] $Process, [int] $Seconds) {
     $Process.Refresh(); ($Process.TotalProcessorTime.TotalMilliseconds - $before) / $Seconds
 }
 
+$settings = Join-Path $env:LOCALAPPDATA 'WindowsCostumeTheme/settings.ini'
+$process = Start-Process -FilePath $Executable -ArgumentList '--preview', '--settings' -PassThru
+Start-Sleep -Seconds 8
+& $Executable --quit
+if (-not $process.WaitForExit(5000)) { $process.Kill(); throw 'The settings window blocks closing' }
+if (-not (Select-String -Path $settings -Pattern '^display_name=Eng\. Omar$' -Quiet)) {
+    throw 'Opening the settings window changed the settings'
+}
+Write-Host 'Opening the settings window leaves the settings untouched'
+
 (New-Object -ComObject Shell.Application).MinimizeAll()
 Start-Sleep -Seconds 2
 $process = Start-Process -FilePath $Executable -PassThru

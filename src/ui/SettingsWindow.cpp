@@ -527,7 +527,8 @@ LRESULT SettingsWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
             Refresh();
             return 0;
         case WM_COMMAND:
-            if (LOWORD(wParam) == kNameFieldId && HIWORD(wParam) == EN_CHANGE) {
+            // The control already reports its initial text while it is being created.
+            if (nameField_ && LOWORD(wParam) == kNameFieldId && HIWORD(wParam) == EN_CHANGE) {
                 wchar_t name[kMaxNameLength + 1]{};
                 GetWindowTextW(nameField_, name, ARRAYSIZE(name));
                 Modify([&](Settings& s) { s.displayName = SanitizeName(name, kMaxNameLength); });
