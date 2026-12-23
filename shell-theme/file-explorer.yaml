@@ -1,0 +1,32 @@
+# Windhawk mod: Windows 11 File Explorer Styler
+# Remove any other File Explorer theme (such as ExplorerBlurMica) first.
+theme: TintedGlass
+backgroundTranslucentEffect: acrylic
+styleConstants:
+  - CommonBgBrush=<WindhawkBlur BlurAmount="18" TintColor="#A6071418" />
+  - Rim=<LinearGradientBrush StartPoint="0,0" EndPoint="1,1" Opacity="0.75"><GradientStop Color="{ThemeResource SystemAccentColorLight1}" Offset="0" /><GradientStop Color="#30FFFFFF" Offset="0.35" /><GradientStop Color="#18FFFFFF" Offset="0.65" /><GradientStop Color="{ThemeResource SystemAccentColor}" Offset="1" /></LinearGradientBrush>
+  - Field=<SolidColorBrush Color="{ThemeResource SystemAccentColor}" Opacity="0.10" />
+controlStyles:
+  # Command bar
+  - target: FileExplorerExtensions.CommandBarControl_Wave1 > Grid, Grid#CommandBarControlRootGrid
+    styles:
+      - BorderThickness=0,0,0,1
+      - BorderBrush:=$Rim
+  # Selected tab
+  - target: TabViewItem > Grid#LayoutRoot > Canvas > Microsoft.UI.Xaml.Shapes.Path#SelectedBackgroundPath
+    styles:
+      - Fill:=<SolidColorBrush Color="{ThemeResource SystemAccentColor}" Opacity="0.20" />
+  # Address and search fields
+  - target: Grid#PART_LayoutRoot
+    styles:
+      - Background:=$Field
+      - CornerRadius=14
+      - BorderThickness=1
+      - BorderBrush:=$Rim
+  - target: AutoSuggestBox#FileExplorerSearchBox > Grid#LayoutRoot > TextBox > Grid@CommonStates > Border#BorderElement
+    styles:
+      - Background:=$Field
+      - CornerRadius=14
+      - BorderThickness=1
+      - BorderBrush:=$Rim
+xamlDiagnosticsHandling: block

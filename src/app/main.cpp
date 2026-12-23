@@ -1,5 +1,6 @@
 #include "app/Application.h"
 #include "core/Error.h"
+#include "desktop/Autostart.h"
 
 #include <shellapi.h>
 
@@ -24,6 +25,7 @@ CommandLine ParseCommandLine() {
         const std::wstring_view argument = arguments[i];
         result.quit |= argument == L"--quit";
         result.options.preview |= argument == L"--preview";
+        result.options.atSignIn |= argument == autostart::kStartupArgument;
         result.options.openSettings |= argument == L"--settings";
     }
     LocalFree(arguments);

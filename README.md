@@ -57,10 +57,10 @@ Turn off **Start with Windows**, quit from the tray icon, then delete the execut
 
 Windows offers no public interface for these two, so their look is applied with [Windhawk](https://windhawk.net).
 
-1. Install Windhawk, then the mods **Windows 11 Taskbar Styler**, **Windows 11 Start Menu Styler** and **Windows 11
-   Notification Center Styler**.
+1. Install Windhawk, then the mods **Windows 11 Taskbar Styler**, **Windows 11 Start Menu Styler**, **Windows 11
+   Notification Center Styler** and **Windows 11 File Explorer Styler**.
 2. Open the settings of each mod, switch to textual mode and paste the matching file from `shell-theme`:
-   `taskbar.yaml`, `start-menu.yaml` or `notification-center.yaml`. Restart Windows once to restyle the search page.
+   `taskbar.yaml`, `start-menu.yaml`, `notification-center.yaml` or `file-explorer.yaml`. Restart Windows once to restyle the search page.
 3. In Windows Settings > Personalization > Taskbar, turn off **Widgets** and set **Show smaller app icons** to
    **Never**.
 

@@ -3,6 +3,7 @@
 #include "core/Error.h"
 #include "core/Strings.h"
 #include "core/UserDefaults.h"
+#include "desktop/Autostart.h"
 #include "resource.h"
 
 #include <shellapi.h>
@@ -23,6 +24,7 @@ constexpr UINT_PTR kSaveTimer = 2;
 constexpr UINT_PTR kCoverTimer = 3;
 constexpr UINT_PTR kDisplayTimer = 4;
 constexpr UINT kRetryDelayMs = 1500;
+constexpr UINT kSignInDelayMs = 6000;
 constexpr UINT kSaveDelayMs = 400;
 constexpr UINT kCoverCheckMs = 1000;
 constexpr UINT kDisplaySettleMs = 700;
@@ -70,8 +72,14 @@ Application::Application(const LaunchOptions& options)
     if (desktop_.Locate()) {
         icons_.Bind(desktop_.IconView());
     }
+    autostart::Refresh();
     if (settings_.wallpaperEnabled) {
-        StartWallpaper();
+        if (options_.atSignIn) {
+            // The regular wallpaper stays visible until the desktop has settled.
+            SetTimer(controller_, kRetryTimer, kSignInDelayMs, nullptr);
+        } else {
+            StartWallpaper();
+        }
     }
     if (options_.openSettings) {
         OpenSettings();

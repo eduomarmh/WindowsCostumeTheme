@@ -50,3 +50,5 @@ controlStyles:
     styles:
       - Visibility=Collapsed
 clickThroughTaskbar: 1
+# Other Explorer themes compete for the same interface. Asking would freeze the desktop at sign-in.
+xamlDiagnosticsHandling: block

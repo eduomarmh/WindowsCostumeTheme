@@ -24,15 +24,26 @@ std::wstring QuotedExecutablePath() {
     return L"\"" + path + L"\"";
 }
 
+std::wstring StoredCommand() {
+    wchar_t stored[1024]{};
+    DWORD size = sizeof(stored);
+    const auto result = RegGetValueW(HKEY_CURRENT_USER, kRunKey, kValueName, RRF_RT_REG_SZ, nullptr, stored, &size);
+    return result == ERROR_SUCCESS ? stored : L"";
+}
+
+std::wstring StartupCommand() { return QuotedExecutablePath() + L" " + kStartupArgument; }
+
 }  // namespace
 
 bool IsEnabled() {
     // The stored path must match, otherwise a moved executable would still be reported as registered.
-    wchar_t stored[1024]{};
-    DWORD size = sizeof(stored);
-    return RegGetValueW(HKEY_CURRENT_USER, kRunKey, kValueName, RRF_RT_REG_SZ, nullptr, stored, &size) ==
-               ERROR_SUCCESS &&
-           QuotedExecutablePath() == stored;
+    return StoredCommand().starts_with(QuotedExecutablePath());
+}
+
+void Refresh() {
+    if (IsEnabled() && StoredCommand() != StartupCommand()) {
+        SetEnabled(true);
+    }
 }
 
 bool SetEnabled(bool enabled) {
@@ -46,7 +57,7 @@ bool SetEnabled(bool enabled) {
         const auto result = RegDeleteValueW(key.get(), kValueName);
         return result == ERROR_SUCCESS || result == ERROR_FILE_NOT_FOUND;
     }
-    const auto command = QuotedExecutablePath();
+    const auto command = StartupCommand();
     const auto bytes = static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t));
     return RegSetValueExW(key.get(), kValueName, 0, REG_SZ, reinterpret_cast<const BYTE*>(command.c_str()), bytes) ==
            ERROR_SUCCESS;

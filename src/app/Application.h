@@ -23,6 +23,7 @@ UINT RemoteCommandMessage() noexcept;
 struct LaunchOptions {
     bool preview = false;       // Draws into a normal window instead of the desktop.
     bool openSettings = false;
+    bool atSignIn = false;      // Started by Windows, so the desktop is still busy loading.
 };
 
 class Application final : private ui::SettingsHost {
