@@ -17,6 +17,9 @@ struct FrameInput {
     bool still = false;  // The frame stays on screen, so animations that lead to a final state are completed.
 };
 
+// A little snow is there from the start, the rest arrives while the wallpaper is watched.
+inline constexpr float kInitialSnowCover = 0.3f;
+
 class SceneRenderer {
 public:
     SceneRenderer(const GraphicsDevice& graphics, UINT width, UINT height, UINT taskbarHeight, const Settings& settings);
@@ -34,6 +37,7 @@ public:
     RECT ToPixels(const Box& box) const noexcept;
 
 private:
+    struct SnowLedge;
     struct Neon {
         float strokeWidth;
         float glowRadius;
@@ -56,6 +60,9 @@ private:
     void UploadFrameConstants();
     void DrawBackground();
     void DrawParticles();
+    void DrawFlakes(bool nearLayer);
+    void DrawDrifts(const SnowLedge& ledge);
+    void DrawSnowCap(const BakedShape& shape, float strokeWidth, float height, float reveal);
     void DrawQuad(ID3D11PixelShader* shader, ID3D11BlendState* blend, const Box& rect, float range, const Neon& look,
                   ID3D11ShaderResourceView* texture);
     void DrawNeon(const BakedShape& shape, const Neon& look);
@@ -73,8 +80,10 @@ private:
     TextOutliner text_;
 
     ComPtr<ID3D11VertexShader> sceneVertex_, particleVertex_, overlayVertex_;
+    ComPtr<ID3D11VertexShader> flakeVertex_, driftVertex_, icicleVertex_;
     ComPtr<ID3D11PixelShader> scenePixel_, particlePixel_, neonPixel_, tracePixel_, orbitPixel_, panelPixel_;
-    ComPtr<ID3D11Buffer> frameConstants_, quadConstants_;
+    ComPtr<ID3D11PixelShader> flakePixel_, driftPixel_, iciclePixel_, snowCapPixel_;
+    ComPtr<ID3D11Buffer> frameConstants_, quadConstants_, snowConstants_;
     ComPtr<ID3D11BlendState> additive_, premultiplied_;
     ComPtr<ID3D11SamplerState> clampSampler_, mirrorSampler_;
     ComPtr<ID3D11RasterizerState> rasterizer_;
@@ -90,6 +99,7 @@ private:
     float nameAge_ = 0;
     float hover_ = 0;
     float hoverTarget_ = 0;
+    float snowCover_ = kInitialSnowCover;
     Point parallax_;
 };
 

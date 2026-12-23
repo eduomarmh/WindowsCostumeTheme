@@ -5,13 +5,19 @@
 #include "core/Text.h"
 #include "resource.h"
 
+#include <array>
 #include <cwchar>
+#include <span>
 #include <utility>
 
 namespace costume {
 namespace {
 
 constexpr int kMaxParticles = 260;
+constexpr int kMaxFlakes = 900;
+constexpr int kMaxNearFlakes = 22;
+constexpr float kSnowPileSeconds = 150.0f;
+constexpr float kSnowMeltSeconds = 1.6f;
 constexpr float kNameRevealSeconds = 2.4f;
 constexpr float kSweepSpeed = 620.0f;
 constexpr float kMaxDelta = 0.1f;
@@ -38,6 +44,14 @@ struct QuadConstants {
     float rect[4];
     float strokeWidth, glowRadius, strokeGain, fillGain;
     float reveal, sweep, hover, range;
+};
+
+struct SnowConstants {
+    float points[8][2];
+    float pointCount;
+    float amount;
+    float depth;
+    float nearLayer;
 };
 
 // Paths traced over the conductors of the artwork.
@@ -95,9 +109,27 @@ std::wstring FormatDigits(const SYSTEMTIME& now, const Settings& settings) {
     return buffer;
 }
 
+// Edges that catch snow, from left to right.
+constexpr std::array<Point, 6> kNameFrameTop{{{1561, 1196}, {1628, 1129}, {2305, 1129}, {2336, 1113}, {2624, 1113}, {2660, 1148}}};
+constexpr std::array<Point, 2> kNameFrameBottom{{{1592, 1378}, {2572, 1378}}};
+
+std::array<Point, 4> PanelTop(const Box& box, float cut) {
+    return {{{box.left, box.top + cut}, {box.left + cut, box.top}, {box.Right() - cut, box.top}, {box.Right(), box.top + cut}}};
+}
+
+std::array<Point, 2> PanelBottom(const Box& box, float cut) {
+    return {{{box.left + cut, box.Bottom()}, {box.Right() - cut, box.Bottom()}}};
+}
+
 float Percent(int value) { return static_cast<float>(value) / 100.0f; }
 
 }  // namespace
+
+struct SceneRenderer::SnowLedge {
+    std::span<const Point> points;
+    float depth;
+    bool icicles = false;
+};
 
 SceneRenderer::SceneRenderer(const GraphicsDevice& graphics, UINT width, UINT height, UINT taskbarHeight,
                              const Settings& settings)
@@ -109,7 +141,8 @@ SceneRenderer::SceneRenderer(const GraphicsDevice& graphics, UINT width, UINT he
       placement_(layout::FitArtwork(static_cast<float>(width), static_cast<float>(height))),
       compiler_(device_),
       baker_(device_, compiler_),
-      settings_(settings) {
+      settings_(settings),
+      snowCover_(settings.winter ? kInitialSnowCover : 0.0f) {
     CreatePipeline();
     LoadArtwork();
     BakeTraces();
@@ -128,8 +161,17 @@ void SceneRenderer::CreatePipeline() {
     orbitPixel_ = compiler_.Pixel(IDR_SHADER_OVERLAY, "PsOrbit");
     panelPixel_ = compiler_.Pixel(IDR_SHADER_OVERLAY, "PsPanel");
 
+    flakeVertex_ = compiler_.Vertex(IDR_SHADER_SNOW, "VsFlake");
+    flakePixel_ = compiler_.Pixel(IDR_SHADER_SNOW, "PsFlake");
+    driftVertex_ = compiler_.Vertex(IDR_SHADER_SNOW, "VsDrift");
+    driftPixel_ = compiler_.Pixel(IDR_SHADER_SNOW, "PsDrift");
+    icicleVertex_ = compiler_.Vertex(IDR_SHADER_SNOW, "VsIcicles");
+    iciclePixel_ = compiler_.Pixel(IDR_SHADER_SNOW, "PsIcicles");
+    snowCapPixel_ = compiler_.Pixel(IDR_SHADER_OVERLAY, "PsSnowCap");
+
     frameConstants_ = CreateConstantBuffer<FrameConstants>(device_);
     quadConstants_ = CreateConstantBuffer<QuadConstants>(device_);
+    snowConstants_ = CreateConstantBuffer<SnowConstants>(device_);
 
     CD3D11_BLEND_DESC blend(D3D11_DEFAULT);
     auto& target = blend.RenderTarget[0];
@@ -257,6 +299,13 @@ void SceneRenderer::Advance(const FrameInput& input) {
     elapsed_ = std::fmod(elapsed_ + dt, kTimeWrap);
     nameAge_ = input.still ? kNameRevealSeconds : nameAge_ + dt;
 
+    if (settings_.winter) {
+        snowCover_ = std::max(snowCover_, kInitialSnowCover);
+        snowCover_ = std::min(snowCover_ + dt / kSnowPileSeconds, 1.0f);
+    } else {
+        snowCover_ = input.still ? 0.0f : std::max(snowCover_ - dt / kSnowMeltSeconds, 0.0f);
+    }
+
     // Exponential easing gives the same speed at every frame rate.
     const float slow = 1.0f - std::exp(-dt * 3.0f);
     const float fast = 1.0f - std::exp(-dt * 12.0f);
@@ -313,6 +362,44 @@ void SceneRenderer::DrawParticles() {
     context_->DrawInstanced(4, count, 0, 0);
 }
 
+void SceneRenderer::DrawFlakes(bool nearLayer) {
+    const int limit = nearLayer ? kMaxNearFlakes : kMaxFlakes;
+    const UINT count = settings_.winter ? static_cast<UINT>(limit * settings_.snowfall / 100) : 0;
+    if (count == 0) {
+        return;
+    }
+    SnowConstants snow{};
+    snow.nearLayer = nearLayer ? 1.0f : 0.0f;
+    UpdateBuffer(context_, snowConstants_.Get(), snow);
+    context_->VSSetShader(flakeVertex_.Get(), nullptr, 0);
+    context_->PSSetShader(flakePixel_.Get(), nullptr, 0);
+    context_->OMSetBlendState(premultiplied_.Get(), nullptr, 0xFFFFFFFF);
+    context_->DrawInstanced(4, count, 0, 0);
+}
+
+void SceneRenderer::DrawDrifts(const SnowLedge& ledge) {
+    SnowConstants snow{};
+    for (std::size_t i = 0; i < ledge.points.size(); ++i) {
+        snow.points[i][0] = ledge.points[i].x;
+        snow.points[i][1] = ledge.points[i].y;
+    }
+    snow.pointCount = static_cast<float>(ledge.points.size());
+    snow.amount = snowCover_ * std::min(0.4f + Percent(settings_.snowfall), 1.0f);
+    snow.depth = ledge.depth;
+    UpdateBuffer(context_, snowConstants_.Get(), snow);
+    context_->VSSetShader(ledge.icicles ? icicleVertex_.Get() : driftVertex_.Get(), nullptr, 0);
+    context_->PSSetShader(ledge.icicles ? iciclePixel_.Get() : driftPixel_.Get(), nullptr, 0);
+    context_->OMSetBlendState(premultiplied_.Get(), nullptr, 0xFFFFFFFF);
+    context_->Draw(4, 0);
+}
+
+void SceneRenderer::DrawSnowCap(const BakedShape& shape, float strokeWidth, float height, float reveal) {
+    if (shape) {
+        const Neon look{strokeWidth, 0.0f, 0.0f, height * snowCover_, reveal};
+        DrawQuad(snowCapPixel_.Get(), premultiplied_.Get(), shape.rect, shape.range, look, shape.texture.Get());
+    }
+}
+
 void SceneRenderer::DrawQuad(ID3D11PixelShader* shader, ID3D11BlendState* blend, const Box& rect, float range,
                              const Neon& look, ID3D11ShaderResourceView* texture) {
     UpdateBuffer(context_, quadConstants_.Get(),
@@ -355,10 +442,22 @@ void SceneRenderer::Render(ID3D11RenderTargetView* target, const FrameInput& inp
     ID3D11SamplerState* samplers[] = {clampSampler_.Get(), mirrorSampler_.Get()};
     context_->PSSetSamplers(0, ARRAYSIZE(samplers), samplers);
 
+    const bool snowy = snowCover_ > 0.0f;
+    // Only one set of quad constants is visible to the shaders at a time.
+    const auto drawSnow = [&](auto&& draw) {
+        ID3D11Buffer* snow = snowConstants_.Get();
+        context_->VSSetConstantBuffers(1, 1, &snow);
+        context_->PSSetConstantBuffers(1, 1, &snow);
+        draw();
+        context_->VSSetConstantBuffers(1, 1, &constants[1]);
+        context_->PSSetConstantBuffers(1, 1, &constants[1]);
+    };
+
     DrawBackground();
     DrawQuad(tracePixel_.Get(), additive_.Get(), traces_.rect, traces_.range, {}, traces_.texture.Get());
     DrawQuad(orbitPixel_.Get(), additive_.Get(), frameTrace_.rect, frameTrace_.range, {}, frameTrace_.texture.Get());
     DrawParticles();
+    drawSnow([this] { DrawFlakes(false); });
 
     if (settings_.showClock) {
         DrawPanel(layout::kClockPanel, layout::kClockPanelCut, 0.86f, 0.0f);
@@ -377,6 +476,29 @@ void SceneRenderer::Render(ID3D11RenderTargetView* target, const FrameInput& inp
         DrawPanel(layout::kIconButton, layout::kIconButtonCut, 0.80f, hover_);
         DrawNeon(buttonIcon_, {2.2f, 4.0f, 0.85f, 0.0f, 1.0f, -1000.0f, hover_});
     }
+
+    if (snowy) {
+        DrawSnowCap(name_, 4.6f, 9.0f, nameLook.reveal);
+    }
+    drawSnow([&] {
+        if (snowy) {
+            DrawDrifts({kNameFrameBottom, 34.0f, true});
+            DrawDrifts({kNameFrameTop, 25.0f});
+            if (settings_.showClock) {
+                DrawDrifts({PanelBottom(layout::kClockPanel, layout::kClockPanelCut), 30.0f, true});
+                DrawDrifts({PanelTop(layout::kClockPanel, layout::kClockPanelCut), 19.0f});
+            }
+            if (settings_.showIconButton) {
+                DrawDrifts({PanelTop(layout::kIconButton, layout::kIconButtonCut), 10.0f});
+            }
+            if (taskbarHeight_ > 0) {
+                const float rail = (static_cast<float>(height_ - taskbarHeight_) - placement_.offset.y) / placement_.scale - 5.0f;
+                const float left = -placement_.offset.x / placement_.scale;
+                DrawDrifts({std::array<Point, 2>{{{left, rail}, {left + static_cast<float>(width_) / placement_.scale, rail}}}, 17.0f});
+            }
+        }
+        DrawFlakes(true);
+    });
 
     // Flip-model swap chains need the target unbound before the next present.
     context_->OMSetRenderTargets(0, nullptr, nullptr);

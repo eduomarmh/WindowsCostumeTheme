@@ -47,6 +47,8 @@ struct Settings {
     int glow = 100;
     int particles = 100;
     bool pointerParallax = true;
+    bool winter = false;
+    int snowfall = 60;
     bool showIconButton = true;
 
     int frameRate = 60;

@@ -186,6 +186,8 @@ std::vector<Row> SettingsWindow::BuildRows() {
                 {Str::GlowLabel, Str::GlowHint, Bind(&Settings::glow)},
                 {Str::ParticlesLabel, Str::ParticlesHint, Bind(&Settings::particles)},
                 {Str::ParallaxLabel, Str::ParallaxHint, Bind(&Settings::pointerParallax)},
+                {Str::WinterLabel, Str::WinterHint, Bind(&Settings::winter)},
+                {Str::SnowfallLabel, Str::SnowfallHint, Bind(&Settings::snowfall)},
             };
         }
         case Page::Performance: {

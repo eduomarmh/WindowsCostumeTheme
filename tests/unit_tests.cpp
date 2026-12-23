@@ -28,6 +28,8 @@ void SettingsSurviveRoundTrip() {
     original.displayName = L"\u0639\u0645\u0631 = Omar";
     original.accent = 3;
     original.frameRate = 30;
+    original.winter = true;
+    original.snowfall = 35;
     original.pausePolicy = PausePolicy::WhenCovered;
     original.showSeconds = true;
     CHECK(ParseSettings(SerializeSettings(original)) == original);

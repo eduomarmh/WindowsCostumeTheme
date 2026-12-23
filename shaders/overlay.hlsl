@@ -144,3 +144,23 @@ float4 PsPanel(Varyings i) : SV_Target
     float3 color = body * alpha + accent * (rim * rimLight + innerRim * 0.16 + outside) * strokeGain;
     return float4(color, max(alpha, rim * 0.8));
 }
+
+float Solid(float2 uv)
+{
+    float4 s = shape.Sample(linearClamp, uv);
+    return Coverage(abs(s.b) > 0.5 ? -s.r : s.r - strokeWidth * 0.5);
+}
+
+// Thin layer of snow on everything of a shape that faces up. fillGain holds the height of the layer.
+float4 PsSnowCap(Varyings i) : SV_Target
+{
+    float bumps = 0.65 + 0.35 * sin(i.art.x * 0.19) * sin(i.art.x * 0.083 + 1.3);
+    float height = fillGain * bumps;
+    float2 down = float2(0.0, 1.0 / rect.w);
+
+    float below = max(Solid(i.uv + down * height), Solid(i.uv + down * height * 0.5));
+    float here = Solid(i.uv - down * 1.5);
+    float cap = below * (1.0 - here) * smoothstep(0.0, 0.03, reveal * 1.04 - shape.Sample(linearClamp, i.uv).g);
+    float3 color = lerp(float3(0.90, 0.97, 1.0), accent, 0.12 + 0.25 * Solid(i.uv + down * height * 0.35));
+    return float4(color * cap, cap) * 0.94;
+}
