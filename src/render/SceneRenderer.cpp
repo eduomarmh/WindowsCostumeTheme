@@ -251,7 +251,7 @@ RECT SceneRenderer::ToPixels(const Box& box) const noexcept {
 void SceneRenderer::Advance(const FrameInput& input) {
     const float dt = std::clamp(input.deltaSeconds, 0.0f, kMaxDelta);
     elapsed_ = std::fmod(elapsed_ + dt, kTimeWrap);
-    nameAge_ += dt;
+    nameAge_ = input.still ? kNameRevealSeconds : nameAge_ + dt;
 
     // Exponential easing gives the same speed at every frame rate.
     const float slow = 1.0f - std::exp(-dt * 3.0f);

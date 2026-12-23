@@ -29,8 +29,8 @@ public:
     Activity State() const noexcept { return activity_; }
 
     // Draws the next frame of the animation, or refreshes a still image. Both throw when the device is lost.
-    void DrawNextFrame() { Draw(pacer_.Step()); }
-    void DrawStill() { Draw(0); }
+    void DrawNextFrame() { Draw(pacer_.Step(), false); }
+    void DrawStill() { Draw(0, true); }
 
     HANDLE FrameReady() const noexcept { return window_.FrameReady(); }
     DWORD FrameMilliseconds() const noexcept { return pacer_.FrameMilliseconds(); }
@@ -40,7 +40,7 @@ public:
 private:
     void Begin(const Settings& settings, bool iconsVisible);
     void PlaceButton(const DesktopHost& desktop, const Settings& settings);
-    void Draw(float deltaSeconds);
+    void Draw(float deltaSeconds, bool still);
     Point PointerPosition() const;
 
     DisplayInfo display_;

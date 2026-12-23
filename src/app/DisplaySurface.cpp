@@ -46,7 +46,7 @@ void DisplaySurface::Begin(const Settings& settings, bool iconsVisible) {
     window_.Scene()->SetIconsVisible(iconsVisible);
     pacer_.Configure(display_.refreshRate, settings.frameRate);
     // The first frame is drawn immediately, so the desktop never shows an empty surface.
-    DrawStill();
+    Draw(0, false);
 }
 
 void DisplaySurface::PlaceButton(const DesktopHost& desktop, const Settings& settings) {
@@ -105,11 +105,11 @@ Point DisplaySurface::PointerPosition() const {
             relative(cursor.y, display_.bounds.top, display_.bounds.bottom)};
 }
 
-void DisplaySurface::Draw(float deltaSeconds) {
+void DisplaySurface::Draw(float deltaSeconds, bool still) {
     SYSTEMTIME now{};
     GetLocalTime(&now);
     window_.Scene()->UpdateClock(now);
-    window_.RenderFrame({deltaSeconds, PointerPosition()}, pacer_.SyncInterval());
+    window_.RenderFrame({deltaSeconds, PointerPosition(), still}, pacer_.SyncInterval());
 }
 
 }  // namespace costume

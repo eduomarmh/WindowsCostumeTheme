@@ -80,7 +80,7 @@ void Run(int argc, char** argv) {
             scene.Render(view.Get(), {step, {}});
             time += step;
         }
-        scene.Render(view.Get(), {0, {}});
+        scene.Render(view.Get(), {});
         const auto pixels = ReadBack(graphics, texture.Get(), width, height);
         for (std::size_t alpha = 3; alpha < pixels.size(); alpha += 4) {
             if (pixels[alpha] != 0xFF) {
