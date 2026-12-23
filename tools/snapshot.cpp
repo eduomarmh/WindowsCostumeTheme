@@ -61,7 +61,8 @@ void Run(int argc, char** argv) {
     const auto settings = settingsFile == "-" ? Settings{} : SettingsStore(settingsFile).Load();
 
     const GraphicsDevice graphics;
-    SceneRenderer scene(graphics, width, height, settings);
+    // 48 of 864 units, the share of a default taskbar on a common laptop display.
+    SceneRenderer scene(graphics, width, height, height / 18, settings);
     SYSTEMTIME now{2026, 12, 3, 23, 14, 17, 30, 0};
     scene.UpdateClock(now);
 

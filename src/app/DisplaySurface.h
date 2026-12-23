@@ -38,7 +38,7 @@ public:
     const DisplayInfo& Display() const noexcept { return display_; }
 
 private:
-    void Begin(const Settings& settings, bool iconsVisible);
+    void Begin(const Settings& settings, bool iconsVisible, int taskbarHeight);
     void PlaceButton(const DesktopHost& desktop, const Settings& settings);
     void Draw(float deltaSeconds, bool still);
     Point PointerPosition() const;

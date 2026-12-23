@@ -25,7 +25,7 @@ bool DisplaySurface::StartOnDesktop(const DesktopHost& desktop, const Settings& 
     if (!window_.Create() || !desktop.AttachWallpaper(window_.Handle(), display_.bounds)) {
         return false;
     }
-    Begin(settings, iconsVisible);
+    Begin(settings, iconsVisible, display_.taskbarHeight);
     PlaceButton(desktop, settings);
     return true;
 }
@@ -37,12 +37,12 @@ bool DisplaySurface::StartPreview(const Settings& settings) {
         !SetWindowPos(window_.Handle(), HWND_TOP, 0, 0, kWidth, kHeight, SWP_NOACTIVATE | SWP_SHOWWINDOW)) {
         return false;
     }
-    Begin(settings, true);
+    Begin(settings, true, 0);
     return true;
 }
 
-void DisplaySurface::Begin(const Settings& settings, bool iconsVisible) {
-    window_.StartRendering(settings);
+void DisplaySurface::Begin(const Settings& settings, bool iconsVisible, int taskbarHeight) {
+    window_.StartRendering(settings, static_cast<UINT>(std::max(taskbarHeight, 0)));
     window_.Scene()->SetIconsVisible(iconsVisible);
     pacer_.Configure(display_.refreshRate, settings.frameRate);
     // The first frame is drawn immediately, so the desktop never shows an empty surface.

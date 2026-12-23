@@ -492,6 +492,12 @@ LRESULT Application::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
             // Connecting a display raises several of these, the last one describes the final arrangement.
             SetTimer(controller_, kDisplayTimer, kDisplaySettleMs, nullptr);
             return 0;
+        case WM_SETTINGCHANGE:
+            // The taskbar was moved, resized or hidden.
+            if (wParam == SPI_SETWORKAREA) {
+                SetTimer(controller_, kDisplayTimer, kDisplaySettleMs, nullptr);
+            }
+            return 0;
         case WM_QUERYENDSESSION:
             return TRUE;
         case WM_ENDSESSION:

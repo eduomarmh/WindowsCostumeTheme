@@ -9,6 +9,8 @@ cbuffer Frame : register(b0)
     float  glow;
     float  pixelsPerUnit;  // screen pixels per artwork unit
     float  particleGain;
+    float  laneTop;        // where the area behind the taskbar starts, far below the artwork when there is none
+    float3 unused;
 };
 
 static const float2 kCore = float2(1010.0, 800.0);

@@ -16,7 +16,7 @@ BOOL CALLBACK Collect(HMONITOR monitor, HDC, LPRECT, LPARAM param) {
     EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode);
 
     auto& displays = *reinterpret_cast<std::vector<DisplayInfo>*>(param);
-    displays.push_back({monitor, info.rcMonitor, static_cast<int>(mode.dmDisplayFrequency),
+    displays.push_back({monitor, info.rcMonitor, info.rcMonitor.bottom - info.rcWork.bottom, static_cast<int>(mode.dmDisplayFrequency),
                         (info.dwFlags & MONITORINFOF_PRIMARY) != 0});
     return TRUE;
 }

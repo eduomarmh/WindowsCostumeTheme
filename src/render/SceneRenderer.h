@@ -19,7 +19,7 @@ struct FrameInput {
 
 class SceneRenderer {
 public:
-    SceneRenderer(const GraphicsDevice& graphics, UINT width, UINT height, const Settings& settings);
+    SceneRenderer(const GraphicsDevice& graphics, UINT width, UINT height, UINT taskbarHeight, const Settings& settings);
 
     void ApplySettings(const Settings& settings);
     void SetIconsVisible(bool visible);
@@ -65,6 +65,7 @@ private:
     ID3D11DeviceContext* context_;
     UINT width_;
     UINT height_;
+    UINT taskbarHeight_;
     layout::Placement placement_;
 
     ShaderCompiler compiler_;

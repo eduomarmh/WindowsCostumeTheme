@@ -75,6 +75,16 @@ float4 PsMain(Varyings i) : SV_Target
     // Displays that are much wider or taller than the artwork show a mirrored continuation that fades away.
     float2 outside = max(max(-p, p - artSize), 0.0);
     color *= exp(-(outside.x / 420.0 + outside.y / 140.0));
+    // Calm lane behind the taskbar, closed by a rail of light.
+    float lane = smoothstep(laneTop - 70.0, laneTop + 6.0, p.y);
+    color *= 1.0 - 0.80 * lane;
+    float toRail = p.y - (laneTop - 5.0);
+    float across = (p.x * artToClip.x + artToClip.z) * 0.5 + 0.5;
+    float ends = saturate(across * 5.0) * saturate((1.0 - across) * 5.0);
+    float runner = frac(Cycle(0.055) - across);
+    float light = 0.30 + 0.9 * glow * exp(-runner * 7.0) * (1.0 - exp(-runner * 90.0));
+    color += accent * light * ends * (exp(-toRail * toRail / 1.6) + 0.16 * exp(-abs(toRail) / 9.0));
+
     color += (Hash2(i.position.xy) - 0.5) / 255.0;
     return float4(color, 1.0);
 }

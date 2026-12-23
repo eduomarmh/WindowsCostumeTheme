@@ -56,7 +56,7 @@ void WallpaperWindow::Destroy() noexcept {
     }
 }
 
-void WallpaperWindow::StartRendering(const Settings& settings) {
+void WallpaperWindow::StartRendering(const Settings& settings, UINT taskbarHeight) {
     ReleaseGraphics();
 
     RECT client{};
@@ -65,7 +65,7 @@ void WallpaperWindow::StartRendering(const Settings& settings) {
     const UINT height = static_cast<UINT>(std::max(client.bottom, 1L));
 
     graphics_ = std::make_unique<GraphicsDevice>();
-    scene_ = std::make_unique<SceneRenderer>(*graphics_, width, height, settings);
+    scene_ = std::make_unique<SceneRenderer>(*graphics_, width, height, taskbarHeight, settings);
     swapChain_ = graphics_->CreateSwapChain(window_, width, height);
 
     ComPtr<IDXGISwapChain2> paced;

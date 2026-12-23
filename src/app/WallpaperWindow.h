@@ -20,7 +20,7 @@ public:
     void Destroy() noexcept;
 
     // Creates the device, the scene and the swap chain. The window has its final size at this point.
-    void StartRendering(const Settings& settings);
+    void StartRendering(const Settings& settings, UINT taskbarHeight);
 
     // Throws HResultError when the graphics device is gone.
     void RenderFrame(const FrameInput& input, UINT syncInterval);

@@ -30,6 +30,8 @@ struct FrameConstants {
     float glow;
     float pixelsPerUnit;
     float particleGain;
+    float laneTop;
+    float unused[3];
 };
 
 struct QuadConstants {
@@ -97,11 +99,13 @@ float Percent(int value) { return static_cast<float>(value) / 100.0f; }
 
 }  // namespace
 
-SceneRenderer::SceneRenderer(const GraphicsDevice& graphics, UINT width, UINT height, const Settings& settings)
+SceneRenderer::SceneRenderer(const GraphicsDevice& graphics, UINT width, UINT height, UINT taskbarHeight,
+                             const Settings& settings)
     : device_(graphics.Device()),
       context_(graphics.Context()),
       width_(width),
       height_(height),
+      taskbarHeight_(taskbarHeight),
       placement_(layout::FitArtwork(static_cast<float>(width), static_cast<float>(height))),
       compiler_(device_),
       baker_(device_, compiler_),
@@ -284,6 +288,8 @@ void SceneRenderer::UploadFrameConstants() {
     frame.glow = Percent(settings_.glow);
     frame.pixelsPerUnit = placement_.scale;
     frame.particleGain = 0.4f + 0.6f * frame.glow;
+    const float laneTop = static_cast<float>(height_ - taskbarHeight_);
+    frame.laneTop = taskbarHeight_ > 0 ? (laneTop - placement_.offset.y) / placement_.scale : 1.0e6f;
     UpdateBuffer(context_, frameConstants_.Get(), frame);
 }
 

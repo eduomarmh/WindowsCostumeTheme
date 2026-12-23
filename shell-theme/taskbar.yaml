@@ -34,9 +34,9 @@ controlStyles:
       - Background@ActiveNormal:=$ActiveFill
       - Background@ActivePointerOver:=$ActiveFill
       - Background@MultiWindowActive:=$ActiveFill
+  # No margin here: the theme reads the size of the Start button to find out whether the icons are centered.
   - target: Taskbar.TaskListButtonPanel > Grid > Border#BackgroundElement, Taskbar.TaskListButtonPanel > Border#BackgroundElement
     styles:
-      - Margin=3
       - CornerRadius=12
   # Highlights of the quick settings and the clock follow the capsule
   - target: SystemTray.OmniButton#ControlCenterButton > Grid > Border#BackgroundBorder
