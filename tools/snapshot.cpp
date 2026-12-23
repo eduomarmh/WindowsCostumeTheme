@@ -81,8 +81,13 @@ void Run(int argc, char** argv) {
             time += step;
         }
         scene.Render(view.Get(), {0, {}});
-        WriteBitmap(prefix + std::to_string(i - 5) + ".bmp", ReadBack(graphics, texture.Get(), width, height), width,
-                    height);
+        const auto pixels = ReadBack(graphics, texture.Get(), width, height);
+        for (std::size_t alpha = 3; alpha < pixels.size(); alpha += 4) {
+            if (pixels[alpha] != 0xFF) {
+                throw HResultError(E_FAIL, "The frame is not opaque");
+            }
+        }
+        WriteBitmap(prefix + std::to_string(i - 5) + ".bmp", pixels, width, height);
     }
 }
 

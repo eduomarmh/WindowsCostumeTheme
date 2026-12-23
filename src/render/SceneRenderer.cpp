@@ -133,6 +133,9 @@ void SceneRenderer::CreatePipeline() {
     auto& target = blend.RenderTarget[0];
     target.BlendEnable = TRUE;
     target.SrcBlend = target.DestBlend = D3D11_BLEND_ONE;
+    // The surface stays opaque; overlays must not punch holes into its alpha channel.
+    target.RenderTargetWriteMask =
+        D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN | D3D11_COLOR_WRITE_ENABLE_BLUE;
     ThrowIfFailed(device_->CreateBlendState(&blend, &additive_), "CreateBlendState");
     target.DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
     ThrowIfFailed(device_->CreateBlendState(&blend, &premultiplied_), "CreateBlendState");
