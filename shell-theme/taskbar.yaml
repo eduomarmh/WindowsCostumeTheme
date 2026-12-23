@@ -4,9 +4,13 @@ theme: DockLike
 styleConstants:
   - DockTopGap=4
   - DockBottomGap=4
-  - DockBackground=<WindhawkBlur BlurAmount="18" TintColor="{ThemeResource SystemChromeMediumColor}" TintOpacity="0.55" />
+  - DockBackground=<WindhawkBlur BlurAmount="18" TintColor="{ThemeResource SystemChromeMediumColor}" TintOpacity="0.35" />
   - CapsuleBorder=<LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#60909090" Offset="0" /><GradientStop Color="#20808080" Offset="1" /></LinearGradientBrush>
 controlStyles:
+  # The theme reserves 250 px on each side, which sends apps to the overflow menu too early.
+  - target: Taskbar.TaskbarFrame
+    styles:
+      - Margin={{$TrayInFrame?0:130}},0,{{$TrayInFrame?0:130}},0
   # Center capsule
   - target: Taskbar.TaskbarFrame > Grid#RootGrid > Taskbar.TaskbarBackground > Grid
     styles:

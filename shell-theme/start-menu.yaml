@@ -2,7 +2,7 @@
 # Same glass as the taskbar capsules, rounded corners, no recommendations.
 theme: TranslucentStartMenu
 styleConstants:
-  - CommonBgBrush=<WindhawkBlur BlurAmount="22" TintColor="{ThemeResource SystemChromeMediumColor}" TintOpacity="0.60" />
+  - CommonBgBrush=<WindhawkBlur BlurAmount="22" TintColor="{ThemeResource SystemChromeMediumColor}" TintOpacity="0.40" />
   - CapsuleBorder=<LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#60909090" Offset="0" /><GradientStop Color="#20808080" Offset="1" /></LinearGradientBrush>
 controlStyles:
   - target: Border#AcrylicBorder

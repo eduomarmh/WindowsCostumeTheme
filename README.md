@@ -59,7 +59,8 @@ Windows offers no public interface for these two, so their look is applied with 
 1. Install Windhawk, then the mods **Windows 11 Taskbar Styler** and **Windows 11 Start Menu Styler**.
 2. Open the settings of each mod, switch to textual mode and paste the matching file from `shell-theme`:
    `taskbar.yaml` or `start-menu.yaml`.
-3. Turn off **Widgets** in Windows Settings > Personalization > Taskbar.
+3. In Windows Settings > Personalization > Taskbar, turn off **Widgets** and set **Show smaller app icons** to
+   **Never**.
 
 Disable a mod to get the original look back. Windows updates can change the taskbar internals; if the style breaks,
 disable the mod until it is updated. Games with strict anti-cheat software may object to Windhawk, close it before
