@@ -1,0 +1,14 @@
+#pragma once
+
+#define IDI_APP 1
+
+#define IDR_ART_BASE 101
+#define IDR_ART_RIBBONS 102
+#define IDR_ART_CONTROL 103
+#define IDR_FONT 104
+
+#define IDR_SHADER_COMMON 201
+#define IDR_SHADER_SCENE 202
+#define IDR_SHADER_PARTICLES 203
+#define IDR_SHADER_OVERLAY 204
+#define IDR_SHADER_BAKE 205

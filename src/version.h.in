@@ -1,0 +1,3 @@
+#pragma once
+
+#define COSTUME_VERSION L"@PROJECT_VERSION@"

@@ -1,0 +1,76 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <string_view>
+
+namespace costume {
+
+enum class Language : int { English, Arabic };
+enum class PausePolicy : int { DesktopOnly, WhenCovered };
+
+struct Rgb {
+    float r, g, b;
+};
+
+// Accents replace the cyan energy of the artwork, so each one keeps a strong dominant channel.
+inline constexpr std::array<Rgb, 6> kAccents{{
+    {0.00f, 1.00f, 1.00f},
+    {0.16f, 0.52f, 1.00f},
+    {0.62f, 0.32f, 1.00f},
+    {1.00f, 0.24f, 0.56f},
+    {1.00f, 0.55f, 0.12f},
+    {0.24f, 1.00f, 0.46f},
+}};
+
+inline constexpr std::array<int, 3> kFrameRates{24, 30, 60};
+inline constexpr std::size_t kMaxNameLength = 24;
+
+struct Settings {
+    Language language = Language::English;
+    bool wallpaperEnabled = true;
+
+    std::wstring displayName = L"Eng. Omar";
+    bool showName = true;
+
+    bool showClock = true;
+    bool showDate = true;
+    bool use24Hour = false;
+    bool showSeconds = false;
+    Language clockLanguage = Language::English;
+
+    int accent = 0;
+    int motion = 100;
+    int glow = 100;
+    int particles = 100;
+    bool pointerParallax = true;
+    bool showIconButton = true;
+
+    int frameRate = 30;
+    PausePolicy pausePolicy = PausePolicy::DesktopOnly;
+    bool pauseOnBattery = false;
+
+    bool operator==(const Settings&) const = default;
+};
+
+std::string SerializeSettings(const Settings& settings);
+
+// Unknown keys are ignored and out-of-range values are clamped, so a damaged file never blocks startup.
+Settings ParseSettings(std::string_view text);
+
+class SettingsStore {
+public:
+    explicit SettingsStore(std::filesystem::path file) : file_(std::move(file)) {}
+
+    static std::filesystem::path DefaultPath();
+
+    Settings Load() const;
+    bool Save(const Settings& settings) const;
+
+private:
+    std::filesystem::path file_;
+};
+
+}  // namespace costume

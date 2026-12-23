@@ -1,0 +1,12 @@
+#include "resource.h"
+
+IDR_ART_BASE RCDATA "assets/base.jpg"
+IDR_ART_RIBBONS RCDATA "assets/ribbons.jpg"
+IDR_ART_CONTROL RCDATA "assets/control.png"
+IDR_FONT RCDATA "assets/orbitron.ttf"
+
+IDR_SHADER_COMMON RCDATA "shaders/common.hlsli"
+IDR_SHADER_SCENE RCDATA "shaders/scene.hlsl"
+IDR_SHADER_PARTICLES RCDATA "shaders/particles.hlsl"
+IDR_SHADER_OVERLAY RCDATA "shaders/overlay.hlsl"
+IDR_SHADER_BAKE RCDATA "shaders/bake.hlsl"

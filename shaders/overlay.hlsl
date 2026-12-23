@@ -1,0 +1,125 @@
+#include "common.hlsli"
+
+cbuffer Quad : register(b1)
+{
+    float4 rect;         // artwork units: left, top, width, height
+    float  strokeWidth;
+    float  glowRadius;
+    float  strokeGain;
+    float  fillGain;
+    float  reveal;       // 0..1, how much of the outline has been drawn
+    float  sweep;        // artwork x of the highlight
+    float  hover;
+    float  range;
+};
+
+Texture2D shape : register(t0);
+SamplerState linearClamp : register(s0);
+
+struct Varyings
+{
+    float4 position : SV_Position;
+    float2 uv : TEXCOORD0;
+    float2 art : TEXCOORD1;
+};
+
+Varyings VsMain(uint id : SV_VertexID)
+{
+    Varyings o;
+    o.uv = float2(id & 1, id >> 1);
+    o.art = rect.xy + o.uv * rect.zw;
+    o.position = ArtToClip(o.art);
+    return o;
+}
+
+float Coverage(float signedDistance)
+{
+    return saturate(0.5 - signedDistance * pixelsPerUnit);
+}
+
+float Bloom(float d, float radius)
+{
+    // Fades to exactly zero at the edge of the baked range, otherwise the quad border would show.
+    float edge = saturate(1.0 - d / range);
+    return exp(-d / radius) * edge * edge;
+}
+
+float4 PsNeon(Varyings i) : SV_Target
+{
+    float4 s = shape.Sample(linearClamp, i.uv);
+    float inside = abs(s.b) > 0.5 ? 1.0 : 0.0;
+
+    float drawn = smoothstep(0.0, 0.03, reveal * 1.04 - s.g);
+    float tip = exp(-abs(reveal * 1.04 - s.g) * 60.0) * step(reveal, 0.999);
+
+    float pulse = 0.90 + 0.10 * sin(time * 1.7) + Beat(rect.xy + rect.zw * 0.5) * 0.35 * glow;
+    float toSweep = (i.art.x - sweep + (i.art.y - rect.y) * 0.35) / 46.0;
+    float shine = exp(-toSweep * toSweep);
+
+    float tube = Coverage(s.r - strokeWidth * 0.5);
+    float halo = Bloom(s.r, glowRadius) * lerp(0.35, 0.75, glow);
+    float light = (tube + halo * 0.8) * pulse * drawn + (tube + halo) * tip * 1.5;
+    light *= strokeGain * (1.0 + hover * 0.5);
+
+    float3 color = accent * light;
+    color += lerp(accent, 1.0, 0.75) * tube * drawn * strokeGain * (0.45 + shine * 0.9 + hover * 0.2);
+    color += accent * halo * shine * strokeGain * 0.6 * drawn;
+
+    float fill = Coverage(inside > 0.5 ? -s.r : s.r) * fillGain * drawn;
+    color += lerp(accent, 1.0, 0.62) * fill;
+
+    float body = saturate(max(tube * drawn * strokeGain, fill));
+    return float4(color, body * 0.85);
+}
+
+// Light packets that run along baked paths. The path position is stored in artwork units.
+float4 PsTrace(Varyings i) : SV_Target
+{
+    float4 s = shape.Sample(linearClamp, i.uv);
+    float phase = Hash(s.b + 3.0);
+    float span = lerp(1500.0, 2300.0, phase);
+    float head = frac(time * lerp(0.13, 0.19, phase) + phase) * span;
+    float behind = head - s.g;
+
+    float packet = behind > 0.0 ? exp(-behind / 130.0) : exp(-behind * behind / 90.0);
+    float core = exp(-s.r * s.r / 14.0);
+    float halo = Bloom(s.r, 8.0);
+    float light = packet * (core * 1.1 + halo * 0.55) * glow * motion;
+    return float4(lerp(accent, 1.0, core * packet * 0.6) * light, 0.0);
+}
+
+float ChamferedBox(float2 p, float2 halfSize, float cut)
+{
+    p = abs(p);
+    float2 d = p - halfSize;
+    float box = max(d.x, d.y);
+    float corner = (p.x + p.y - (halfSize.x + halfSize.y - cut)) * 0.70711;
+    return max(box, corner);
+}
+
+// Dark glass display with a lit rim.
+float4 PsPanel(Varyings i) : SV_Target
+{
+    float2 halfSize = rect.zw * 0.5 - range;
+    float2 p = i.art - (rect.xy + rect.zw * 0.5);
+    float d = ChamferedBox(p, halfSize, strokeWidth);
+
+    float glass = Coverage(d);
+    float rim = Coverage(abs(d + 1.5) - 1.1);
+    float innerRim = Coverage(abs(d + 9.0) - 0.45);
+
+    float angle = atan2(p.y * 2.0, p.x) / 6.2832 + 0.5;
+    float runner = exp(-frac(time * 0.09 - angle) * 7.0) + exp(-frac(time * 0.09 - angle + 0.5) * 7.0);
+    float scan = 0.5 + 0.5 * sin(i.art.y * 1.6);
+    float sheen = saturate(1.0 - abs((p.x + p.y * 0.8) / halfSize.x + 0.45) * 2.6);
+
+    float3 body = float3(0.012, 0.020, 0.026) + accent * (0.020 + 0.010 * scan * (1.0 - scan)) + sheen * 0.012;
+    body += accent * exp(d / 26.0) * 0.10 * glass * (0.7 + hover);
+
+    float rimLight = 0.38 + runner * 0.85 * glow + hover * 0.6;
+    float outside = d > 0.0 ? Bloom(d, glowRadius) * 0.22 * rimLight : 0.0;
+
+    float alpha = glass * fillGain;
+    float3 color = body * alpha + accent * (rim * rimLight + innerRim * 0.16 + outside) * strokeGain;
+    return float4(color, max(alpha, rim * 0.8));
+}

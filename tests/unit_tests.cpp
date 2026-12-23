@@ -1,0 +1,91 @@
+#include "core/Settings.h"
+#include "core/Strings.h"
+#include "core/Text.h"
+#include "render/Geometry.h"
+#include "render/TextOutliner.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cwchar>
+
+using namespace costume;
+
+namespace {
+
+int g_failures = 0;
+
+#define CHECK(condition)                                                     \
+    do {                                                                     \
+        if (!(condition)) {                                                  \
+            std::printf("%s:%d: %s\n", __FILE__, __LINE__, #condition);      \
+            ++g_failures;                                                    \
+        }                                                                    \
+    } while (false)
+
+void SettingsSurviveRoundTrip() {
+    Settings original;
+    original.language = Language::Arabic;
+    original.displayName = L"\u0639\u0645\u0631 = Omar";
+    original.accent = 3;
+    original.frameRate = 60;
+    original.pausePolicy = PausePolicy::WhenCovered;
+    original.showSeconds = true;
+    CHECK(ParseSettings(SerializeSettings(original)) == original);
+}
+
+void DamagedSettingsFallBack() {
+    CHECK(ParseSettings("") == Settings{});
+    CHECK(ParseSettings("no separator\n=\n==\nunknown=5\n") == Settings{});
+    CHECK(ParseSettings("motion=abc\nglow=12x\n") == Settings{});
+    CHECK(ParseSettings("accent=99999999999999999999") == Settings{});
+
+    const auto clamped = ParseSettings("accent=400\r\nmotion=-7\r\nframe_rate=47\r\nlanguage=9");
+    CHECK(clamped.accent == static_cast<int>(kAccents.size()) - 1);
+    CHECK(clamped.motion == 0);
+    CHECK(clamped.frameRate == 60 || clamped.frameRate == 30);
+    CHECK(clamped.language == Language::Arabic);
+}
+
+void NamesAreSanitized() {
+    CHECK(SanitizeName(L"  Eng.\n Omar\t ", 24) == L"Eng. Omar");
+    CHECK(SanitizeName(L"   ", 24).empty());
+    CHECK(SanitizeName(L"abcdef", 3) == L"abc");
+    CHECK(SanitizeName(L"ab\xD83D\xDE00", 3) == L"ab");
+}
+
+void EveryStringIsTranslated() {
+    for (int i = 0; i < static_cast<int>(Str::Count); ++i) {
+        for (const auto language : {Language::English, Language::Arabic}) {
+            const wchar_t* text = Text(static_cast<Str>(i), language);
+            CHECK(text && std::wcslen(text) > 0);
+            for (const wchar_t* c = text; c && *c; ++c) {
+                const bool diacritic = *c >= 0x064B && *c <= 0x0652;
+                CHECK(!diacritic);
+            }
+        }
+    }
+}
+
+void TextFitsItsBox() {
+    const TextOutliner outliner;
+    const Box box{100, 50, 400, 80};
+    for (const wchar_t* text : {L"Eng. Omar", L"WWWWWWWWWWWWWWWWWWWWWWWW", L"\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621"}) {
+        const auto ink = outliner.OutlineInBox(text, 120, box).Bounds();
+        CHECK(ink.width > 0 && ink.height > 0);
+        CHECK(ink.left >= box.left - 0.5f && ink.Right() <= box.Right() + 0.5f);
+        CHECK(ink.top >= box.top - 0.5f && ink.Bottom() <= box.Bottom() + 0.5f);
+    }
+    CHECK(outliner.OutlineInBox(L"", 120, box).contours.empty());
+}
+
+}  // namespace
+
+int main() {
+    SettingsSurviveRoundTrip();
+    DamagedSettingsFallBack();
+    NamesAreSanitized();
+    EveryStringIsTranslated();
+    TextFitsItsBox();
+    std::printf("%s\n", g_failures == 0 ? "All tests passed" : "Tests failed");
+    return g_failures == 0 ? 0 : 1;
+}

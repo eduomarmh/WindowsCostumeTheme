@@ -1,0 +1,27 @@
+# Windhawk mod: Windows 11 Taskbar Styler
+# Two separate floating capsules: applications in the center, system tray on the right.
+theme: DockLike
+styleConstants:
+  - DockTopGap=4
+  - DockBottomGap=4
+  - DockBackground=<WindhawkBlur BlurAmount="18" TintColor="{ThemeResource SystemChromeMediumColor}" TintOpacity="0.55" />
+  - CapsuleBorder=<LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#60909090" Offset="0" /><GradientStop Color="#20808080" Offset="1" /></LinearGradientBrush>
+controlStyles:
+  # Center capsule
+  - target: Taskbar.TaskbarFrame > Grid#RootGrid > Taskbar.TaskbarBackground > Grid
+    styles:
+      - CornerRadius=20
+      - BorderThickness=1
+      - BorderBrush:=$CapsuleBorder
+  # Tray capsule. The transparent 12 px border is part of the DockLike layout and works as inner spacing.
+  - target: StackPanel#SystemTrayFrameGrid, Grid#SystemTrayFrameGrid
+    styles:
+      - CornerRadius=26
+  # Weather and widgets
+  - target: Taskbar.AugmentedEntryPointButton#AugmentedEntryPointButton
+    styles:
+      - Visibility=Collapsed
+themeResourceVariables:
+  - ""
+clickThroughTaskbar: true
+xamlDiagnosticsHandling: alert

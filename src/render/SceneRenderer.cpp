@@ -1,0 +1,376 @@
+#include "render/SceneRenderer.h"
+
+#include "core/Error.h"
+#include "core/Resource.h"
+#include "core/Text.h"
+#include "resource.h"
+
+#include <cwchar>
+#include <utility>
+
+namespace costume {
+namespace {
+
+constexpr int kMaxParticles = 260;
+constexpr float kNameRevealSeconds = 2.4f;
+constexpr float kSweepPeriod = 7.0f;
+constexpr float kSweepSpeed = 620.0f;
+constexpr float kMaxDelta = 0.1f;
+
+// Shader noise loses precision with large inputs, so the clock wraps after several hours of animation.
+constexpr double kTimeWrap = 4 * 3600.0;
+
+struct FrameConstants {
+    float artToClip[4];
+    float artSize[2];
+    float parallax[2];
+    float accent[3];
+    float time;
+    float motion;
+    float glow;
+    float pixelsPerUnit;
+    float particleGain;
+};
+
+struct QuadConstants {
+    float rect[4];
+    float strokeWidth, glowRadius, strokeGain, fillGain;
+    float reveal, sweep, hover, range;
+};
+
+// Paths traced over the conductors of the artwork.
+VectorShape ConductorPaths() {
+    VectorShape shape;
+    shape.units = PathUnits::Distance;
+    shape.AddPolyline({{1300, 560}, {1570, 295}, {1680, 185}, {1770, 185}, {1800, 192}, {1998, 192}, {2043, 147}});
+    shape.AddPolyline({{1472, 360}, {1472, 278}, {1598, 155}, {1598, 90}});
+    shape.AddPolyline({{1125, 1040}, {1195, 960}, {1515, 960}, {1740, 732}, {1860, 732}});
+    shape.AddPolyline({{1185, 903}, {1490, 906}, {1690, 700}, {1765, 634}, {1900, 634}});
+    return shape;
+}
+
+VectorShape NameFramePath() {
+    VectorShape shape;
+    shape.units = PathUnits::Distance;
+    shape.AddPolyline({{1561, 1340}, {1561, 1196}, {1628, 1129}, {2305, 1129}, {2336, 1113}, {2624, 1113},
+                       {2660, 1148}, {2660, 1290}, {2572, 1366}});
+    shape.AddPolyline({{1984, 1378}, {1592, 1378}, {1561, 1346}, {1561, 1238}});
+    return shape;
+}
+
+// Four tiles for the desktop icons, crossed out while they are hidden.
+VectorShape IconButtonGlyph(bool iconsVisible) {
+    const Box& box = layout::kIconButton;
+    const Point center{box.left + box.width / 2, box.top + box.height / 2};
+    constexpr float kTile = 11;
+    constexpr float kGap = 5;
+
+    VectorShape shape;
+    for (const float x : {-kTile - kGap / 2, kGap / 2}) {
+        for (const float y : {-kTile - kGap / 2, kGap / 2}) {
+            shape.AddChamferedBox({center.x + x, center.y + y, kTile, kTile}, 2);
+        }
+    }
+    if (!iconsVisible) {
+        shape.AddPolyline({{center.x - 21, center.y + 21}, {center.x + 21, center.y - 21}});
+    }
+    return shape;
+}
+
+std::wstring FormatDate(const SYSTEMTIME& now, const wchar_t* locale, const wchar_t* pattern) {
+    wchar_t buffer[80]{};
+    GetDateFormatEx(locale, 0, &now, pattern, buffer, ARRAYSIZE(buffer), nullptr);
+    return buffer;
+}
+
+std::wstring FormatDigits(const SYSTEMTIME& now, const Settings& settings) {
+    const int hour = settings.use24Hour ? now.wHour : (now.wHour + 11) % 12 + 1;
+    wchar_t buffer[16]{};
+    if (settings.showSeconds) {
+        std::swprintf(buffer, ARRAYSIZE(buffer), L"%02d:%02d:%02d", hour, now.wMinute, now.wSecond);
+    } else {
+        std::swprintf(buffer, ARRAYSIZE(buffer), L"%02d:%02d", hour, now.wMinute);
+    }
+    return buffer;
+}
+
+float Percent(int value) { return static_cast<float>(value) / 100.0f; }
+
+}  // namespace
+
+SceneRenderer::SceneRenderer(const GraphicsDevice& graphics, UINT width, UINT height, const Settings& settings)
+    : device_(graphics.Device()),
+      context_(graphics.Context()),
+      width_(width),
+      height_(height),
+      scale_(std::max(static_cast<float>(width) / layout::kArtWidth, static_cast<float>(height) / layout::kArtHeight)),
+      offset_{(static_cast<float>(width) - layout::kArtWidth * scale_) / 2,
+              (static_cast<float>(height) - layout::kArtHeight * scale_) / 2},
+      compiler_(device_),
+      baker_(device_, compiler_),
+      settings_(settings) {
+    CreatePipeline();
+    LoadArtwork();
+    BakeTraces();
+    BakeName();
+    BakeButton();
+}
+
+void SceneRenderer::CreatePipeline() {
+    sceneVertex_ = compiler_.Vertex(IDR_SHADER_SCENE, "VsMain");
+    scenePixel_ = compiler_.Pixel(IDR_SHADER_SCENE, "PsMain");
+    particleVertex_ = compiler_.Vertex(IDR_SHADER_PARTICLES, "VsMain");
+    particlePixel_ = compiler_.Pixel(IDR_SHADER_PARTICLES, "PsMain");
+    overlayVertex_ = compiler_.Vertex(IDR_SHADER_OVERLAY, "VsMain");
+    neonPixel_ = compiler_.Pixel(IDR_SHADER_OVERLAY, "PsNeon");
+    tracePixel_ = compiler_.Pixel(IDR_SHADER_OVERLAY, "PsTrace");
+    panelPixel_ = compiler_.Pixel(IDR_SHADER_OVERLAY, "PsPanel");
+
+    frameConstants_ = CreateConstantBuffer<FrameConstants>(device_);
+    quadConstants_ = CreateConstantBuffer<QuadConstants>(device_);
+
+    CD3D11_BLEND_DESC blend(D3D11_DEFAULT);
+    auto& target = blend.RenderTarget[0];
+    target.BlendEnable = TRUE;
+    target.SrcBlend = target.DestBlend = D3D11_BLEND_ONE;
+    ThrowIfFailed(device_->CreateBlendState(&blend, &additive_), "CreateBlendState");
+    target.DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+    ThrowIfFailed(device_->CreateBlendState(&blend, &premultiplied_), "CreateBlendState");
+
+    const CD3D11_SAMPLER_DESC sampler(D3D11_DEFAULT);
+    ThrowIfFailed(device_->CreateSamplerState(&sampler, &sampler_), "CreateSamplerState");
+
+    CD3D11_RASTERIZER_DESC raster(D3D11_DEFAULT);
+    raster.CullMode = D3D11_CULL_NONE;
+    ThrowIfFailed(device_->CreateRasterizerState(&raster, &rasterizer_), "CreateRasterizerState");
+
+    CD3D11_DEPTH_STENCIL_DESC depth(D3D11_DEFAULT);
+    depth.DepthEnable = FALSE;
+    ThrowIfFailed(device_->CreateDepthStencilState(&depth, &noDepth_), "CreateDepthStencilState");
+}
+
+void SceneRenderer::LoadArtwork() {
+    // Nothing is gained from textures that hold more detail than the screen can show.
+    const float detail = std::min(scale_, 1.0f);
+    const auto sized = [detail](float share) {
+        return ImageSize{static_cast<UINT>(layout::kArtWidth * detail * share),
+                         static_cast<UINT>(layout::kArtHeight * detail * share)};
+    };
+    base_ = CreateTextureFromImage(device_, LoadEmbedded(IDR_ART_BASE), sized(1.0f));
+    ribbons_ = CreateTextureFromImage(device_, LoadEmbedded(IDR_ART_RIBBONS), sized(0.7f));
+    control_ = CreateTextureFromImage(device_, LoadEmbedded(IDR_ART_CONTROL), sized(0.5f));
+}
+
+BakedShape SceneRenderer::Bake(const VectorShape& shape, float range, float detail) const {
+    return baker_.Bake(context_, shape, range, scale_ * detail);
+}
+
+void SceneRenderer::BakeTraces() {
+    traces_ = Bake(ConductorPaths(), 28.0f, 0.5f);
+    frameTrace_ = Bake(NameFramePath(), 28.0f, 0.5f);
+}
+
+void SceneRenderer::BakeName() {
+    name_ = settings_.showName ? Bake(text_.OutlineInBox(settings_.displayName, 186.0f, layout::kNameArea), 44.0f)
+                               : BakedShape{};
+    nameAge_ = 0;
+}
+
+void SceneRenderer::BakeButton() {
+    buttonIcon_ = settings_.showIconButton ? Bake(IconButtonGlyph(iconsVisible_), 16.0f) : BakedShape{};
+}
+
+void SceneRenderer::ApplySettings(const Settings& settings) {
+    const Settings previous = std::exchange(settings_, settings);
+    if (previous.displayName != settings.displayName || previous.showName != settings.showName) {
+        BakeName();
+    }
+    if (previous.showIconButton != settings.showIconButton) {
+        BakeButton();
+    }
+    clockKey_.clear();
+}
+
+void SceneRenderer::SetIconsVisible(bool visible) {
+    if (iconsVisible_ != visible) {
+        iconsVisible_ = visible;
+        BakeButton();
+    }
+}
+
+VectorShape SceneRenderer::OutlineTime(const SYSTEMTIME& now, const Box& area) const {
+    auto shape = text_.Outline(FormatDigits(now, settings_), 132.0f);
+    if (!settings_.use24Hour) {
+        const auto digits = shape.Bounds();
+        auto suffix = text_.Outline(now.wHour < 12 ? L"AM" : L"PM", 38.0f);
+        const auto ink = suffix.Bounds();
+        suffix.Transform(1.0f, {digits.Right() + 18 - ink.left, digits.Bottom() - ink.Bottom()});
+        shape.contours.insert(shape.contours.end(), suffix.contours.begin(), suffix.contours.end());
+    }
+    const auto ink = shape.Bounds();
+    const float fit = std::min({1.0f, area.width / ink.width, area.height / ink.height});
+    shape.Transform(fit, {area.left + (area.width - ink.width * fit) / 2 - ink.left * fit,
+                          area.top + (area.height - ink.height * fit) / 2 - ink.top * fit});
+    return shape;
+}
+
+void SceneRenderer::UpdateClock(const SYSTEMTIME& now) {
+    if (!settings_.showClock) {
+        time_ = day_ = month_ = {};
+        return;
+    }
+    const bool arabic = settings_.clockLanguage == Language::Arabic;
+    const wchar_t* locale = arabic ? L"ar-EG" : L"en-US";
+    const auto day = FormatDate(now, locale, L"dddd");
+    const auto month = FormatDate(now, locale, L"d MMMM yyyy");
+
+    auto key = FormatDigits(now, settings_) + L"|" + std::to_wstring(now.wHour) + L"|" + month;
+    if (key == clockKey_) {
+        return;
+    }
+    clockKey_ = std::move(key);
+
+    time_ = Bake(OutlineTime(now, settings_.showDate ? layout::kTimeArea : layout::kTimeAreaAlone), 30.0f, 1.5f);
+    if (settings_.showDate) {
+        day_ = Bake(text_.OutlineInBox(day, 34.0f, layout::kDayArea), 14.0f, 2.0f);
+        month_ = Bake(text_.OutlineInBox(month, 28.0f, layout::kMonthArea), 14.0f, 2.0f);
+    } else {
+        day_ = month_ = {};
+    }
+}
+
+RECT SceneRenderer::ToPixels(const Box& box) const noexcept {
+    const auto round = [](float value) { return static_cast<LONG>(std::lround(value)); };
+    return {round(box.left * scale_ + offset_.x), round(box.top * scale_ + offset_.y),
+            round(box.Right() * scale_ + offset_.x), round(box.Bottom() * scale_ + offset_.y)};
+}
+
+void SceneRenderer::Advance(const FrameInput& input) {
+    const float dt = std::clamp(input.deltaSeconds, 0.0f, kMaxDelta);
+    elapsed_ = std::fmod(elapsed_ + dt, kTimeWrap);
+    nameAge_ += dt;
+
+    // Exponential easing gives the same speed at every frame rate.
+    const float slow = 1.0f - std::exp(-dt * 3.0f);
+    const float fast = 1.0f - std::exp(-dt * 12.0f);
+    const Point goal = settings_.pointerParallax ? input.pointer : Point{};
+    parallax_.x += (goal.x - parallax_.x) * slow;
+    parallax_.y += (goal.y - parallax_.y) * slow;
+    hover_ = dt > 0 ? hover_ + (hoverTarget_ - hover_) * fast : hoverTarget_;
+}
+
+void SceneRenderer::UploadFrameConstants() {
+    const float sx = 2.0f * scale_ / static_cast<float>(width_);
+    const float sy = -2.0f * scale_ / static_cast<float>(height_);
+    const Rgb accent = kAccents[static_cast<std::size_t>(settings_.accent)];
+
+    FrameConstants frame{};
+    frame.artToClip[0] = sx;
+    frame.artToClip[1] = sy;
+    frame.artToClip[2] = 2.0f * offset_.x / static_cast<float>(width_) - 1.0f;
+    frame.artToClip[3] = 1.0f - 2.0f * offset_.y / static_cast<float>(height_);
+    frame.artSize[0] = layout::kArtWidth;
+    frame.artSize[1] = layout::kArtHeight;
+    frame.parallax[0] = parallax_.x;
+    frame.parallax[1] = parallax_.y;
+    frame.accent[0] = accent.r;
+    frame.accent[1] = accent.g;
+    frame.accent[2] = accent.b;
+    frame.time = static_cast<float>(elapsed_);
+    frame.motion = Percent(settings_.motion);
+    frame.glow = Percent(settings_.glow);
+    frame.pixelsPerUnit = scale_;
+    frame.particleGain = 0.4f + 0.6f * frame.glow;
+    UpdateBuffer(context_, frameConstants_.Get(), frame);
+}
+
+void SceneRenderer::DrawBackground() {
+    ID3D11ShaderResourceView* textures[] = {base_.Get(), ribbons_.Get(), control_.Get()};
+    context_->VSSetShader(sceneVertex_.Get(), nullptr, 0);
+    context_->PSSetShader(scenePixel_.Get(), nullptr, 0);
+    context_->PSSetShaderResources(0, ARRAYSIZE(textures), textures);
+    context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+    context_->Draw(4, 0);
+}
+
+void SceneRenderer::DrawParticles() {
+    const UINT count = static_cast<UINT>(kMaxParticles * settings_.particles / 100);
+    if (count == 0) {
+        return;
+    }
+    context_->VSSetShader(particleVertex_.Get(), nullptr, 0);
+    context_->PSSetShader(particlePixel_.Get(), nullptr, 0);
+    context_->OMSetBlendState(additive_.Get(), nullptr, 0xFFFFFFFF);
+    context_->DrawInstanced(4, count, 0, 0);
+}
+
+void SceneRenderer::DrawQuad(ID3D11PixelShader* shader, ID3D11BlendState* blend, const Box& rect, float range,
+                             const Neon& look, ID3D11ShaderResourceView* texture) {
+    UpdateBuffer(context_, quadConstants_.Get(),
+                 QuadConstants{{rect.left, rect.top, rect.width, rect.height},
+                               look.strokeWidth, look.glowRadius, look.strokeGain, look.fillGain,
+                               look.reveal, look.sweep, look.hover, range});
+    context_->VSSetShader(overlayVertex_.Get(), nullptr, 0);
+    context_->PSSetShader(shader, nullptr, 0);
+    context_->PSSetShaderResources(0, 1, &texture);
+    context_->OMSetBlendState(blend, nullptr, 0xFFFFFFFF);
+    context_->Draw(4, 0);
+}
+
+void SceneRenderer::DrawNeon(const BakedShape& shape, const Neon& look) {
+    if (shape) {
+        DrawQuad(neonPixel_.Get(), premultiplied_.Get(), shape.rect, shape.range, look, shape.texture.Get());
+    }
+}
+
+void SceneRenderer::DrawPanel(const Box& box, float cut, float opacity, float hover) {
+    constexpr float kMargin = 30;
+    const Neon look{cut, 9.0f, 1.0f, opacity, 1.0f, 0.0f, hover};
+    DrawQuad(panelPixel_.Get(), premultiplied_.Get(), box.Inflated(kMargin), kMargin, look, nullptr);
+}
+
+void SceneRenderer::Render(ID3D11RenderTargetView* target, const FrameInput& input) {
+    Advance(input);
+    UploadFrameConstants();
+
+    const D3D11_VIEWPORT viewport{0, 0, static_cast<float>(width_), static_cast<float>(height_), 0, 1};
+    ID3D11Buffer* constants[] = {frameConstants_.Get(), quadConstants_.Get()};
+    context_->OMSetRenderTargets(1, &target, nullptr);
+    context_->OMSetDepthStencilState(noDepth_.Get(), 0);
+    context_->RSSetViewports(1, &viewport);
+    context_->RSSetState(rasterizer_.Get());
+    context_->IASetInputLayout(nullptr);
+    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    context_->VSSetConstantBuffers(0, ARRAYSIZE(constants), constants);
+    context_->PSSetConstantBuffers(0, ARRAYSIZE(constants), constants);
+    context_->PSSetSamplers(0, 1, sampler_.GetAddressOf());
+
+    DrawBackground();
+    for (const auto* trace : {&traces_, &frameTrace_}) {
+        DrawQuad(tracePixel_.Get(), additive_.Get(), trace->rect, trace->range, {}, trace->texture.Get());
+    }
+    DrawParticles();
+
+    if (settings_.showClock) {
+        DrawPanel(layout::kClockPanel, layout::kClockPanelCut, 0.86f, 0.0f);
+        DrawNeon(time_, {1.6f, 7.0f, 0.75f, 0.92f});
+        DrawNeon(day_, {0.0f, 4.0f, 0.30f, 0.95f});
+        DrawNeon(month_, {0.0f, 4.0f, 0.18f, 0.70f});
+    }
+
+    // Joined Arabic letters overlap, so they are filled instead of drawn as open tubes.
+    Neon nameLook = ContainsArabic(settings_.displayName) ? Neon{1.6f, 11.0f, 0.8f, 0.9f} : Neon{4.6f, 11.0f, 1.0f, 0.0f};
+    nameLook.reveal = std::min(nameAge_ / kNameRevealSeconds, 1.0f);
+    nameLook.sweep = layout::kNameArea.left - 200 + std::fmod(static_cast<float>(elapsed_), kSweepPeriod) * kSweepSpeed;
+    DrawNeon(name_, nameLook);
+
+    if (settings_.showIconButton) {
+        DrawPanel(layout::kIconButton, layout::kIconButtonCut, 0.80f, hover_);
+        DrawNeon(buttonIcon_, {2.2f, 4.0f, 0.85f, 0.0f, 1.0f, -1000.0f, hover_});
+    }
+
+    // Flip-model swap chains need the target unbound before the next present.
+    context_->OMSetRenderTargets(0, nullptr, nullptr);
+}
+
+}  // namespace costume
