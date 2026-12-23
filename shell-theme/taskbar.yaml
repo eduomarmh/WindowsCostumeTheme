@@ -2,10 +2,11 @@
 # Two separate floating capsules: applications in the center, system tray on the right.
 theme: DockLike
 styleConstants:
-  - DockTopGap=4
-  - DockBottomGap=4
+  - DockTopGap=2
+  - DockBottomGap=2
   - DockBackground=<WindhawkBlur BlurAmount="14" TintColor="#80071418" />
   - Rim=<LinearGradientBrush StartPoint="0,0" EndPoint="1,1" Opacity="0.75"><GradientStop Color="{ThemeResource SystemAccentColorLight1}" Offset="0" /><GradientStop Color="#30FFFFFF" Offset="0.35" /><GradientStop Color="#18FFFFFF" Offset="0.65" /><GradientStop Color="{ThemeResource SystemAccentColor}" Offset="1" /></LinearGradientBrush>
+  - ActiveFill=<SolidColorBrush Color="{ThemeResource SystemAccentColor}" Opacity="0.22" />
 controlStyles:
   # The theme reserves 250 px on each side, which sends apps to the overflow menu too early.
   - target: Taskbar.TaskbarFrame
@@ -14,17 +15,29 @@ controlStyles:
   # Center capsule
   - target: Taskbar.TaskbarFrame > Grid#RootGrid > Taskbar.TaskbarBackground > Grid
     styles:
-      - CornerRadius=20
+      - CornerRadius=22
       - BorderThickness=1
       - BorderBrush:=$Rim
   # Tray capsule
   - target: StackPanel#SystemTrayFrameGrid, Grid#SystemTrayFrameGrid
     styles:
-      - Margin=8,4,8,4
-      - CornerRadius=20
+      - Margin=8,2,8,2
+      - CornerRadius=22
       - BorderThickness=1
       - BorderBrush:=$Rim
       - BackgroundSizing=OuterBorderEdge
+  # Button highlights are square. The default margins squeeze them once the capsule takes some of the height.
+  - target: Grid#IconPanel@CommonStates > Border#BackgroundElement, Taskbar.TaskListLabeledButtonPanel@CommonStates > Border#BackgroundElement
+    styles:
+      - Margin=3
+      - CornerRadius=12
+      - Background@ActiveNormal:=$ActiveFill
+      - Background@ActivePointerOver:=$ActiveFill
+      - Background@MultiWindowActive:=$ActiveFill
+  - target: Taskbar.TaskListButtonPanel > Grid > Border#BackgroundElement, Taskbar.TaskListButtonPanel > Border#BackgroundElement
+    styles:
+      - Margin=3
+      - CornerRadius=12
   # Weather and widgets
   - target: Taskbar.AugmentedEntryPointButton#AugmentedEntryPointButton
     styles:

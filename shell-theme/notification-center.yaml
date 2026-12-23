@@ -1,0 +1,43 @@
+# Windhawk mod: Windows 11 Notification Center Styler
+# Quick settings (network, sound, brightness), calendar, notifications and jump lists.
+theme: TranslucentShell
+styleConstants:
+  - CommonBgBrush=<WindhawkBlur BlurAmount="16" TintColor="#99071418" />
+  - thumbnailImageSize=140
+  - Rim=<LinearGradientBrush StartPoint="0,0" EndPoint="1,1" Opacity="0.75"><GradientStop Color="{ThemeResource SystemAccentColorLight1}" Offset="0" /><GradientStop Color="#30FFFFFF" Offset="0.35" /><GradientStop Color="#18FFFFFF" Offset="0.65" /><GradientStop Color="{ThemeResource SystemAccentColor}" Offset="1" /></LinearGradientBrush>
+controlStyles:
+  - target: Grid#ControlCenterRegion
+    styles:
+      - CornerRadius=24
+      - BorderThickness=1
+      - BorderBrush:=$Rim
+  - target: Windows.UI.Xaml.Controls.Grid#MediaTransportControlsRegion
+    styles:
+      - CornerRadius=24
+      - BorderThickness=1
+      - BorderBrush:=$Rim
+  - target: Grid#NotificationCenterGrid
+    styles:
+      - CornerRadius=24
+      - BorderThickness=1
+      - BorderBrush:=$Rim
+  - target: Grid#CalendarCenterGrid
+    styles:
+      - CornerRadius=24
+      - BorderThickness=1
+      - BorderBrush:=$Rim
+  - target: Border#ToastBackgroundBorder, Border#ToastBackgroundBorder2
+    styles:
+      - CornerRadius=20
+      - BorderThickness=1
+      - BorderBrush:=$Rim
+  - target: Border#JumpListRestyledAcrylic
+    styles:
+      - CornerRadius=18
+      - BorderThickness=1
+      - BorderBrush:=$Rim
+  - target: MenuFlyoutPresenter > Border
+    styles:
+      - Background:=$CommonBgBrush
+      - BorderThickness=1
+      - BorderBrush:=$Rim
