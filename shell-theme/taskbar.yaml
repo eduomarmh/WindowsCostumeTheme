@@ -38,6 +38,13 @@ controlStyles:
     styles:
       - Margin=3
       - CornerRadius=12
+  # Highlights of the quick settings and the clock follow the capsule
+  - target: SystemTray.OmniButton#ControlCenterButton > Grid > Border#BackgroundBorder
+    styles:
+      - CornerRadius=16
+  - target: SystemTray.OmniButton#NotificationCenterButton > Grid > Border#BackgroundBorder
+    styles:
+      - CornerRadius=16
   # Weather and widgets
   - target: Taskbar.AugmentedEntryPointButton#AugmentedEntryPointButton
     styles:
