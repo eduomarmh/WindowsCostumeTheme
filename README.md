@@ -12,7 +12,7 @@ and matching settings for a floating taskbar and Start menu.
 - **Clock and date** on a glass panel, in 12 or 24 hours, with English or Arabic dates.
 - **Icon button** that shows or hides the desktop icons. Files are never moved.
 - **Music card**: song, artist, cover, live spectrum and controls of any player that Windows shows in its media controls.
-  It appears while music plays and fades away afterwards.
+  It appears while music plays and fades away afterwards. Drag it to any place of the desktop.
 - **A living crystal**: it pulses with the music, lights up around the pointer and answers a click with a wave of energy.
   Sound is only reduced to loudness levels in memory. Nothing is recorded, stored or sent.
 - **Winter mode**: falling snow that piles up on the crystal, the frames, the clock, the letters and on open windows.

@@ -156,7 +156,8 @@ try {
         throw 'The music card is not where it was dropped'
     }
     if ($place -match 'music_left=2196') { throw 'The place of the music card is not saved' }
-    [Shell]::Click([int]($after.Left + $width * 0.5), [int]($after.Top + $height * 0.867))
+    # A press without movement. A click in the same instant as the jump of the pointer can miss a layered window.
+    [Shell]::Drag([int]($after.Left + $width * 0.5), [int]($after.Top + $height * 0.867), 0, 0)
     Start-Sleep -Seconds 3
     if (-not (Select-String -Path $log -Pattern 'Pause was pressed' -Quiet)) { throw 'The card button is not working' }
     Write-Host 'The music card button reaches the player'
