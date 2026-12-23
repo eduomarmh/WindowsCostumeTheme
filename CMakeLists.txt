@@ -30,13 +30,16 @@ else()
 endif()
 
 add_library(costume_core STATIC
+    src/audio/BeatTracker.cpp
     src/core/Image.cpp
     src/core/Resource.cpp
     src/core/Settings.cpp
     src/core/Strings.cpp
     src/core/Text.cpp
     src/core/UserDefaults.cpp
+    src/render/Crystal.cpp
     src/render/GraphicsDevice.cpp
+    src/render/ParticlePool.cpp
     src/render/SceneRenderer.cpp
     src/render/ShaderCompiler.cpp
     src/render/ShapeBaker.cpp
@@ -59,6 +62,7 @@ add_executable(WindowsCostumeTheme WIN32
     src/app/DisplaySurface.cpp
     src/app/Timing.cpp
     src/app/WallpaperWindow.cpp
+    src/audio/SoundMonitor.cpp
     src/desktop/ActivityMonitor.cpp
     src/desktop/AppWindows.cpp
     src/desktop/Autostart.cpp

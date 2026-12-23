@@ -46,30 +46,4 @@ private:
     std::array<float, kColumns * kRows> missing_{};
 };
 
-// Clumps that tumble down after snow was pushed off a ledge.
-class SnowClumps {
-public:
-    static constexpr std::size_t kMaxClumps = 48;
-
-    struct Clump {
-        Point position;
-        Point velocity;
-        float radius = 0;
-        float life = 0;  // Seconds left.
-    };
-
-    void Drop(Point position, float direction, float amount) noexcept;
-    void Advance(float seconds) noexcept;
-
-    bool Any() const noexcept;
-    const std::array<Clump, kMaxClumps>& All() const noexcept { return clumps_; }
-
-private:
-    float Random() noexcept;
-
-    std::array<Clump, kMaxClumps> clumps_{};
-    std::size_t next_ = 0;
-    unsigned random_ = 1;
-};
-
 }  // namespace costume

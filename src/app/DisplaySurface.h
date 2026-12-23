@@ -36,8 +36,8 @@ public:
     Activity State() const noexcept { return activity_; }
 
     // Draws the next frame of the animation, or refreshes a still image. Both throw when the device is lost.
-    void DrawNextFrame() { Draw(pacer_.Step(), false); }
-    void DrawStill() { Draw(0, true); }
+    void DrawNextFrame(const SoundLevels& sound) { Draw(pacer_.Step(), false, sound); }
+    void DrawStill() { Draw(0, true, {}); }
 
     HANDLE FrameReady() const noexcept { return window_.FrameReady(); }
     DWORD FrameMilliseconds() const noexcept { return pacer_.FrameMilliseconds(); }
@@ -55,8 +55,8 @@ private:
     void ConfigurePacer();
     void SettleSnowOnWindows(float seconds);
     void PlaceButton(const DesktopHost& desktop, const Settings& settings);
-    void Draw(float deltaSeconds, bool still);
-    Point PointerPosition() const;
+    void Draw(float deltaSeconds, bool still, const SoundLevels& sound);
+    void ReadPointer(FrameInput& input);
 
     DisplayInfo display_;
     WallpaperWindow window_;
@@ -66,6 +66,7 @@ private:
     ULONGLONG lastDraw_ = 0;
     int frameRate_ = 0;
     bool relaxed_ = false;
+    bool buttonDown_ = false;
     Activity activity_ = Activity::Suspended;
 };
 

@@ -41,7 +41,12 @@ struct FrameConstants {
     float pixelsPerUnit;
     float particleGain;
     float laneTop;
-    float unused[3];
+    float bass;
+    float treble;
+    float touch;
+    float clicks[4][4];
+    float pointer[2];
+    float unused[2];
 };
 
 struct QuadConstants {
@@ -61,8 +66,8 @@ struct SnowConstants {
     float levels[SnowField::kSamples];
 };
 
-struct ClumpConstants {
-    float items[SnowClumps::kMaxClumps][4];
+struct PoolConstants {
+    float items[ParticlePool::kCapacity][4];
 };
 
 struct PatchConstants {
@@ -176,13 +181,14 @@ void SceneRenderer::CreatePipeline() {
     driftPixel_ = compiler_.Pixel(IDR_SHADER_SNOW, "PsDrift");
     icicleVertex_ = compiler_.Vertex(IDR_SHADER_SNOW, "VsIcicles");
     iciclePixel_ = compiler_.Pixel(IDR_SHADER_SNOW, "PsIcicles");
-    clumpVertex_ = compiler_.Vertex(IDR_SHADER_SNOW, "VsClump");
+    poolVertex_ = compiler_.Vertex(IDR_SHADER_SNOW, "VsParticle");
+    sparkPixel_ = compiler_.Pixel(IDR_SHADER_SNOW, "PsSpark");
     snowCapPixel_ = compiler_.Pixel(IDR_SHADER_OVERLAY, "PsSnowCap");
 
     frameConstants_ = CreateConstantBuffer<FrameConstants>(device_);
     quadConstants_ = CreateConstantBuffer<QuadConstants>(device_);
     snowConstants_ = CreateConstantBuffer<SnowConstants>(device_);
-    clumpConstants_ = CreateConstantBuffer<ClumpConstants>(device_);
+    poolConstants_ = CreateConstantBuffer<PoolConstants>(device_);
     patchConstants_ = CreateConstantBuffer<PatchConstants>(device_);
 
     CD3D11_BLEND_DESC blend(D3D11_DEFAULT);
@@ -314,6 +320,7 @@ void SceneRenderer::Advance(const FrameInput& input) {
         snowCover_ = input.still ? 0.0f : std::max(snowCover_ - dt / kSnowMeltSeconds, 0.0f);
     }
 
+    ReactToInput(input, dt);
     BrushSnow(input, dt);
 
     // Exponential easing gives the same speed at every frame rate.
@@ -323,6 +330,36 @@ void SceneRenderer::Advance(const FrameInput& input) {
     parallax_.x += (goal.x - parallax_.x) * slow;
     parallax_.y += (goal.y - parallax_.y) * slow;
     hover_ = dt > 0 ? hover_ + (hoverTarget_ - hover_) * fast : hoverTarget_;
+}
+
+void SceneRenderer::ReactToInput(const FrameInput& input, float seconds) {
+    pointer_ = ToArtwork({(input.pointer.x + 1.0f) * 0.5f * static_cast<float>(width_),
+                          (input.pointer.y + 1.0f) * 0.5f * static_cast<float>(height_)});
+
+    // Short enough to stay on the beat, long enough to hide the steps between frames.
+    const float follow = 1.0f - std::exp(-seconds * 28.0f);
+    const SoundLevels heard = settings_.soundReactive && !input.still ? input.sound : SoundLevels{};
+    sound_.bass += (heard.bass - sound_.bass) * follow;
+    sound_.treble += (heard.treble - sound_.treble) * follow;
+
+    const bool touching = settings_.pointerParallax && input.pointerOnDesktop;
+    touch_ += ((touching ? 1.0f : 0.0f) - touch_) * (1.0f - std::exp(-seconds * 6.0f));
+    for (auto& click : clicks_) {
+        click.age += seconds;
+    }
+    sparks_.Advance(seconds);
+    if (touching && input.clicked && crystal::Contains(pointer_)) {
+        constexpr int kSparksPerClick = 22;
+        clicks_[nextClick_] = {pointer_, 0.0f, 1.0f};
+        nextClick_ = (nextClick_ + 1) % clicks_.size();
+        sparks_.Burst(pointer_, kSparksPerClick);
+    }
+    if (input.still) {
+        // Nothing may stay lit in a picture that remains on screen for a minute.
+        sound_ = {};
+        touch_ = 0.0f;
+        clicks_ = {};
+    }
 }
 
 void SceneRenderer::UploadFrameConstants() {
@@ -349,6 +386,15 @@ void SceneRenderer::UploadFrameConstants() {
     frame.particleGain = 0.4f + 0.6f * frame.glow;
     const float laneTop = static_cast<float>(height_ - taskbarHeight_);
     frame.laneTop = taskbarHeight_ > 0 ? (laneTop - placement_.offset.y) / placement_.scale : 1.0e6f;
+    frame.bass = sound_.bass;
+    frame.treble = sound_.treble;
+    frame.touch = touch_;
+    frame.pointer[0] = pointer_.x;
+    frame.pointer[1] = pointer_.y;
+    for (std::size_t i = 0; i < clicks_.size(); ++i) {
+        const float item[] = {clicks_[i].position.x, clicks_[i].position.y, clicks_[i].age, clicks_[i].strength * frame.glow};
+        std::copy(std::begin(item), std::end(item), frame.clicks[i]);
+    }
     UpdateBuffer(context_, frameConstants_.Get(), frame);
 }
 
@@ -431,6 +477,14 @@ void SceneRenderer::CollectLedges() {
         return std::array<Point, 2>{ToArtwork({left, y}), ToArtwork({right, y})};
     };
 
+    for (std::size_t i = 0; i < crystal::kEdges.size(); ++i) {
+        auto [points, count, snow] = crystal::kEdges[i];
+        for (auto& point : points) {
+            const Point offset = crystal::Offset(point, static_cast<float>(elapsed_), Percent(settings_.motion), parallax_, sound_.bass);
+            point = {point.x + offset.x, point.y + offset.y};
+        }
+        add(std::span(points).first(count), snow, &crystalSnow_[i], 1.0f, static_cast<float>(i) + 40.0f);
+    }
     add(kNameFrameBottom, 34.0f, nullptr);
     add(kNameFrameTop, 25.0f, &nameSnow_);
     if (settings_.showClock) {
@@ -464,8 +518,7 @@ void SceneRenderer::BrushSnow(const FrameInput& input, float seconds) {
         }
     }
 
-    const Point pointer = ToArtwork({(input.pointer.x + 1.0f) * 0.5f * static_cast<float>(width_),
-                                     (input.pointer.y + 1.0f) * 0.5f * static_cast<float>(height_)});
+    const Point pointer = pointer_;
     const auto previous = std::exchange(lastPointer_, pointer);
     if (!previous || ledges_.empty() || seconds <= 0.0f) {
         return;
@@ -535,22 +588,22 @@ void SceneRenderer::DrawDrifts(const SnowLedge& ledge) {
     context_->Draw(4, 0);
 }
 
-void SceneRenderer::DrawClumps() {
-    if (!clumps_.Any()) {
+void SceneRenderer::DrawPool(const ParticlePool& pool, ID3D11PixelShader* shader, ID3D11BlendState* blend) {
+    if (!pool.Any()) {
         return;
     }
-    ClumpConstants constants{};
-    for (std::size_t i = 0; i < SnowClumps::kMaxClumps; ++i) {
-        const auto& clump = clumps_.All()[i];
-        const float item[] = {clump.position.x, clump.position.y, clump.radius, std::min(clump.life * 2.5f, 1.0f)};
+    PoolConstants constants{};
+    for (std::size_t i = 0; i < ParticlePool::kCapacity; ++i) {
+        const auto& particle = pool.All()[i];
+        const float item[] = {particle.position.x, particle.position.y, particle.radius, std::min(particle.life * 2.5f, 1.0f)};
         std::copy(std::begin(item), std::end(item), constants.items[i]);
     }
-    UpdateBuffer(context_, clumpConstants_.Get(), constants);
-    context_->VSSetConstantBuffers(2, 1, clumpConstants_.GetAddressOf());
-    context_->VSSetShader(clumpVertex_.Get(), nullptr, 0);
-    context_->PSSetShader(flakePixel_.Get(), nullptr, 0);
-    context_->OMSetBlendState(premultiplied_.Get(), nullptr, 0xFFFFFFFF);
-    context_->DrawInstanced(4, SnowClumps::kMaxClumps, 0, 0);
+    UpdateBuffer(context_, poolConstants_.Get(), constants);
+    context_->VSSetConstantBuffers(2, 1, poolConstants_.GetAddressOf());
+    context_->VSSetShader(poolVertex_.Get(), nullptr, 0);
+    context_->PSSetShader(shader, nullptr, 0);
+    context_->OMSetBlendState(blend, nullptr, 0xFFFFFFFF);
+    context_->DrawInstanced(4, ParticlePool::kCapacity, 0, 0);
 }
 
 void SceneRenderer::DrawSnowCap(const BakedShape& shape, float strokeWidth, float height, float reveal) {
@@ -647,7 +700,8 @@ void SceneRenderer::Render(ID3D11RenderTargetView* target, const FrameInput& inp
         for (const auto& ledge : ledges_) {
             DrawDrifts(ledge);
         }
-        DrawClumps();
+        DrawPool(clumps_, flakePixel_.Get(), premultiplied_.Get());
+        DrawPool(sparks_, sparkPixel_.Get(), additive_.Get());
         DrawFlakes(true);
     });
 

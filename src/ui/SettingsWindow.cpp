@@ -31,8 +31,8 @@ constexpr wchar_t kContactLink[] = L"https://wa.me/201559040904";
 constexpr DWORD kUseDarkFrame = 20;
 constexpr DWORD kCaptionColor = 35;
 
-constexpr std::array kPageTitles{Str::NavGeneral, Str::NavIdentity, Str::NavAppearance, Str::NavPerformance,
-                                 Str::NavAbout};
+constexpr std::array kPageTitles{Str::NavGeneral, Str::NavIdentity, Str::NavAppearance, Str::NavEffects,
+                                 Str::NavPerformance, Str::NavAbout};
 
 bool Contains(D2D1_RECT_F r, D2D1_POINT_2F p) {
     return p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom;
@@ -184,12 +184,16 @@ std::vector<Row> SettingsWindow::BuildRows() {
                 {Str::AccentLabel, Str::AccentHint, Swatches{accent.get, accent.set}},
                 {Str::MotionLabel, Str::MotionHint, Bind(&Settings::motion)},
                 {Str::GlowLabel, Str::GlowHint, Bind(&Settings::glow)},
+            };
+        }
+        case Page::Effects:
+            return {
                 {Str::ParticlesLabel, Str::ParticlesHint, Bind(&Settings::particles)},
                 {Str::ParallaxLabel, Str::ParallaxHint, Bind(&Settings::pointerParallax)},
+                {Str::SoundLabel, Str::SoundHint, Bind(&Settings::soundReactive)},
                 {Str::WinterLabel, Str::WinterHint, Bind(&Settings::winter)},
                 {Str::SnowfallLabel, Str::SnowfallHint, Bind(&Settings::snowfall)},
             };
-        }
         case Page::Performance: {
             Choice frameRate;
             for (const int rate : kFrameRates) {
@@ -305,6 +309,13 @@ void SettingsWindow::DrawPageIcon(Canvas& canvas, Page page, D2D1_POINT_2F c, Co
             canvas.Line({c.x, c.y + 8}, {c.x - 7, c.y}, color, kStroke);
             canvas.Line({c.x - 7, c.y}, {c.x, c.y - 8}, color, kStroke);
             canvas.Line({c.x - 7, c.y}, {c.x + 7, c.y}, color, kStroke);
+            break;
+        case Page::Effects:
+            // A spark with a long and a short pair of rays.
+            canvas.Line({c.x, c.y - 8}, {c.x, c.y + 8}, color, kStroke);
+            canvas.Line({c.x - 8, c.y}, {c.x + 8, c.y}, color, kStroke);
+            canvas.Line({c.x - 4, c.y - 4}, {c.x + 4, c.y + 4}, color, kStroke);
+            canvas.Line({c.x - 4, c.y + 4}, {c.x + 4, c.y - 4}, color, kStroke);
             break;
         case Page::Performance:
             canvas.Line({c.x - 6, c.y + 6}, {c.x - 6, c.y + 1}, color, 2.6f);

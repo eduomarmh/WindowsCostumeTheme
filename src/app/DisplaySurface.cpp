@@ -57,7 +57,7 @@ void DisplaySurface::Begin(const Settings& settings, bool iconsVisible, int task
     frameRate_ = settings.frameRate;
     ConfigurePacer();
     // The first frame is drawn immediately, so the desktop never shows an empty surface.
-    Draw(0, false);
+    Draw(0, false, {});
 }
 
 void DisplaySurface::PlaceButton(const DesktopHost& desktop, const Settings& settings) {
@@ -152,28 +152,47 @@ void DisplaySurface::SettleSnowOnWindows(float seconds) {
     window_.Scene()->SetWindowSnow(snow);
 }
 
-Point DisplaySurface::PointerPosition() const {
+// The icon layer of the shell receives the mouse messages of the desktop, so the pointer is asked directly. This only
+// happens while the wallpaper is animated, and clicks count only where no other window is below the pointer.
+void DisplaySurface::ReadPointer(FrameInput& input) {
     POINT cursor{};
     GetCursorPos(&cursor);
     const auto relative = [](LONG value, LONG low, LONG high) {
         const float position = static_cast<float>(value - low) / static_cast<float>(high - low);
         return std::clamp(position * 2 - 1, -1.0f, 1.0f);
     };
-    return {relative(cursor.x, display_.bounds.left, display_.bounds.right),
-            relative(cursor.y, display_.bounds.top, display_.bounds.bottom)};
+    input.pointer = {relative(cursor.x, display_.bounds.left, display_.bounds.right),
+                     relative(cursor.y, display_.bounds.top, display_.bounds.bottom)};
+    if (input.still || !PtInRect(&display_.bounds, cursor)) {
+        return;
+    }
+    const HWND below = GetAncestor(WindowFromPoint(cursor), GA_ROOT);
+    input.pointerOnDesktop = below == window_.Handle() || DesktopHost::IsDesktopWindow(below);
+
+    // The low bit reports a click that was shorter than a frame.
+    const SHORT state = GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON);
+    const bool down = (state & 0x8000) != 0;
+    input.clicked = input.pointerOnDesktop && !buttonDown_ && (down || (state & 1) != 0);
+    buttonDown_ = down;
 }
 
-void DisplaySurface::Draw(float deltaSeconds, bool still) {
+void DisplaySurface::Draw(float deltaSeconds, bool still, const SoundLevels& sound) {
     SYSTEMTIME now{};
     GetLocalTime(&now);
     window_.Scene()->UpdateClock(now);
 
+    FrameInput input;
+    input.deltaSeconds = deltaSeconds;
+    input.still = still;
+    input.sound = sound;
+    ReadPointer(input);
+
     // Snow keeps settling while the wallpaper is paused.
     const ULONGLONG tick = GetTickCount64();
-    const float sinceLastDraw = lastDraw_ ? static_cast<float>(tick - lastDraw_) / 1000.0f : 0.0f;
+    input.sinceLastFrame = lastDraw_ ? static_cast<float>(tick - lastDraw_) / 1000.0f : 0.0f;
     lastDraw_ = tick;
-    SettleSnowOnWindows(sinceLastDraw);
-    window_.RenderFrame({deltaSeconds, PointerPosition(), still, sinceLastDraw}, pacer_.SyncInterval());
+    SettleSnowOnWindows(input.sinceLastFrame);
+    window_.RenderFrame(input, pacer_.SyncInterval());
 }
 
 }  // namespace costume

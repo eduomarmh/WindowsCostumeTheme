@@ -87,34 +87,4 @@ void SnowPatch::Settle(float seconds) noexcept {
     }
 }
 
-float SnowClumps::Random() noexcept {
-    random_ = random_ * 1664525u + 1013904223u;
-    return static_cast<float>(random_ >> 8) / static_cast<float>(1u << 24);
-}
-
-void SnowClumps::Drop(Point position, float direction, float amount) noexcept {
-    const int count = std::clamp(static_cast<int>(amount / 12.0f), amount > 1.0f ? 1 : 0, 4);
-    for (int i = 0; i < count; ++i) {
-        clumps_[next_] = {{position.x + (Random() - 0.5f) * 40.0f, position.y - Random() * 12.0f},
-                          {direction * (40.0f + 150.0f * Random()) + (Random() - 0.5f) * 60.0f, -110.0f * Random()},
-                          2.5f + 5.5f * Random(),
-                          0.7f + 0.6f * Random()};
-        next_ = (next_ + 1) % kMaxClumps;
-    }
-}
-
-void SnowClumps::Advance(float seconds) noexcept {
-    constexpr float kGravity = 620.0f;
-    for (auto& clump : clumps_) {
-        clump.life = std::max(clump.life - seconds, 0.0f);
-        clump.velocity.y += kGravity * seconds;
-        clump.position.x += clump.velocity.x * seconds;
-        clump.position.y += clump.velocity.y * seconds;
-    }
-}
-
-bool SnowClumps::Any() const noexcept {
-    return std::any_of(clumps_.begin(), clumps_.end(), [](const Clump& clump) { return clump.life > 0.0f; });
-}
-
 }  // namespace costume

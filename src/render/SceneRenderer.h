@@ -1,7 +1,10 @@
 #pragma once
 
+#include "audio/BeatTracker.h"
 #include "core/Settings.h"
+#include "render/Crystal.h"
 #include "render/GraphicsDevice.h"
+#include "render/ParticlePool.h"
 #include "render/SceneLayout.h"
 #include "render/ShapeBaker.h"
 #include "render/SnowField.h"
@@ -27,6 +30,9 @@ struct FrameInput {
     Point pointer;       // -1..1 on both axes, relative to the screen center.
     bool still = false;  // The frame stays on screen, so animations that lead to a final state are completed.
     float sinceLastFrame = 0;  // Real time, including pauses.
+    bool pointerOnDesktop = false;  // No other window is below the pointer.
+    bool clicked = false;
+    SoundLevels sound;
 };
 
 // A little snow is there from the start, the rest arrives while the wallpaper is watched.
@@ -69,6 +75,12 @@ private:
         float Height(float x) const noexcept;
     };
 
+    struct Click {
+        Point position;
+        float age = 0;
+        float strength = 0;
+    };
+
     struct Neon {
         float strokeWidth;
         float glowRadius;
@@ -93,7 +105,8 @@ private:
     void DrawParticles();
     void DrawFlakes(bool nearLayer);
     void DrawDrifts(const SnowLedge& ledge);
-    void DrawClumps();
+    void DrawPool(const ParticlePool& pool, ID3D11PixelShader* shader, ID3D11BlendState* blend);
+    void ReactToInput(const FrameInput& input, float seconds);
     void CollectLedges();
     void BrushSnow(const FrameInput& input, float seconds);
     Point ToArtwork(Point pixels) const noexcept;
@@ -116,10 +129,10 @@ private:
     TextOutliner text_;
 
     ComPtr<ID3D11VertexShader> sceneVertex_, particleVertex_, overlayVertex_;
-    ComPtr<ID3D11VertexShader> flakeVertex_, driftVertex_, icicleVertex_, clumpVertex_;
+    ComPtr<ID3D11VertexShader> flakeVertex_, driftVertex_, icicleVertex_, poolVertex_;
     ComPtr<ID3D11PixelShader> scenePixel_, particlePixel_, neonPixel_, tracePixel_, orbitPixel_, panelPixel_;
-    ComPtr<ID3D11PixelShader> flakePixel_, driftPixel_, iciclePixel_, snowCapPixel_;
-    ComPtr<ID3D11Buffer> frameConstants_, quadConstants_, snowConstants_, clumpConstants_, patchConstants_;
+    ComPtr<ID3D11PixelShader> flakePixel_, driftPixel_, iciclePixel_, snowCapPixel_, sparkPixel_;
+    ComPtr<ID3D11Buffer> frameConstants_, quadConstants_, snowConstants_, poolConstants_, patchConstants_;
     ComPtr<ID3D11BlendState> additive_, premultiplied_;
     ComPtr<ID3D11SamplerState> clampSampler_, mirrorSampler_;
     ComPtr<ID3D11RasterizerState> rasterizer_;
@@ -133,7 +146,14 @@ private:
     std::vector<SnowLedge> ledges_;
     SnowField nameSnow_, clockSnow_, buttonSnow_, railSnow_;
     SnowPatch letterSnow_;
-    SnowClumps clumps_;
+    std::array<SnowField, crystal::kEdges.size()> crystalSnow_;
+    ParticlePool clumps_{620.0f};
+    ParticlePool sparks_{260.0f};
+    std::array<Click, 4> clicks_{};
+    std::size_t nextClick_ = 0;
+    SoundLevels sound_;
+    Point pointer_;
+    float touch_ = 0;
     std::optional<Point> lastPointer_;
     std::wstring clockKey_;
     bool iconsVisible_ = true;

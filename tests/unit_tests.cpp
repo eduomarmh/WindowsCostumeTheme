@@ -1,6 +1,8 @@
+#include "audio/BeatTracker.h"
 #include "core/Settings.h"
 #include "core/Strings.h"
 #include "core/Text.h"
+#include "render/Crystal.h"
 #include "render/SceneLayout.h"
 #include "render/SnowField.h"
 #include "render/TextOutliner.h"
@@ -22,6 +24,45 @@ int g_failures = 0;
             ++g_failures;                                                    \
         }                                                                    \
     } while (false)
+
+// Feeds a tone that is audible for the given share of every half second.
+SoundLevels Listen(BeatTracker& tracker, float hertz, float volume, float share, float seconds) {
+    constexpr float kRate = 48000.0f;
+    for (int i = 0; i < static_cast<int>(seconds * kRate); ++i) {
+        const float time = static_cast<float>(i) / kRate;
+        const bool on = std::fmod(time, 0.5f) < 0.5f * share;
+        tracker.Feed(on ? volume * std::sin(6.2831853f * hertz * time) : 0.0f);
+    }
+    return tracker.Levels();
+}
+
+void BeatsStandOutAtAnyVolume() {
+    for (const float volume : {0.05f, 0.8f}) {
+        BeatTracker tracker(48000.0f);
+        Listen(tracker, 60.0f, volume, 0.25f, 4.0f);
+        const float hit = Listen(tracker, 60.0f, volume, 1.0f, 0.1f).bass;
+        const float rest = Listen(tracker, 60.0f, volume, 0.0f, 0.9f).bass;
+        CHECK(hit > 0.6f);
+        CHECK(rest < 0.05f);
+    }
+    BeatTracker whistle(48000.0f);
+    Listen(whistle, 6000.0f, 0.5f, 0.25f, 4.0f);
+    const auto levels = Listen(whistle, 6000.0f, 0.5f, 1.0f, 0.1f);
+    CHECK(levels.treble > 0.6f && levels.bass < 0.2f);
+
+    BeatTracker silence(48000.0f);
+    CHECK(Listen(silence, 60.0f, 0.0005f, 1.0f, 2.0f).bass == 0.0f);
+}
+
+void CrystalEdgesRunFromLeftToRight() {
+    for (const auto& edge : crystal::kEdges) {
+        for (std::size_t i = 1; i < edge.count; ++i) {
+            CHECK(edge.points[i].x > edge.points[i - 1].x);
+        }
+    }
+    CHECK(crystal::Contains(crystal::kCore));
+    CHECK(!crystal::Contains({layout::kClockPanel.left, layout::kClockPanel.top}));
+}
 
 void PushedSnowHeapsUpAheadAndReturns() {
     constexpr float kLength = 1000.0f;
@@ -118,6 +159,8 @@ void EssentialAreaIsAlwaysVisible() {
 }  // namespace
 
 int main() {
+    BeatsStandOutAtAnyVolume();
+    CrystalEdgesRunFromLeftToRight();
     PushedSnowHeapsUpAheadAndReturns();
     SettingsSurviveRoundTrip();
     DamagedSettingsFallBack();

@@ -2,6 +2,7 @@
 
 #include "app/DisplaySurface.h"
 #include "app/Timing.h"
+#include "audio/SoundMonitor.h"
 #include "core/Settings.h"
 #include "desktop/ActivityMonitor.h"
 #include "desktop/DesktopHost.h"
@@ -55,6 +56,7 @@ private:
     void HandleGraphicsFailure(const char* operation);
 
     void UpdateActivity();
+    void UpdateSound();
     void OnClock();
     void DrawFrame(DisplaySurface& surface);
 
@@ -78,6 +80,7 @@ private:
     DesktopIcons icons_;
     std::vector<std::unique_ptr<DisplaySurface>> surfaces_;
     ClockTimer clock_;
+    SoundMonitor sound_;
     std::unique_ptr<ActivityMonitor> monitor_;
     std::unique_ptr<TrayIcon> tray_;
     std::unique_ptr<ui::SettingsWindow> settingsWindow_;

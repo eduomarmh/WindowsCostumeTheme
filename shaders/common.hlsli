@@ -10,9 +10,15 @@ cbuffer Frame : register(b0)
     float  pixelsPerUnit;  // screen pixels per artwork unit
     float  particleGain;
     float  laneTop;        // where the area behind the taskbar starts, far below the artwork when there is none
-    float3 unused;
+    float  bass;           // 0..1, loudness of the music
+    float  treble;
+    float  touch;          // 0..1, the pointer is above the desktop
+    float4 clicks[4];      // xy position, z seconds since the click, w strength
+    float2 pointer;
+    float2 unused;
 };
 
+// Kept in step with Crystal.h.
 static const float2 kCore = float2(1010.0, 800.0);
 
 // The time wraps after 4000 pi seconds. Angular speeds with at most three decimals complete a whole number of

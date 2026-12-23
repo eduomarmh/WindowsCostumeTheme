@@ -25,7 +25,7 @@ float2 CrystalOffset(float2 p, float depth)
     float2 toPixel = p - kCore;
     float2 direction = toPixel / max(length(toPixel), 1.0);
     float angle = atan2(toPixel.y, toPixel.x);
-    float drift = sin(time * 0.55 + angle * 3.0) * 3.4 + sin(time * 0.31) * 2.6;
+    float drift = sin(time * 0.55 + angle * 3.0) * 3.4 + sin(time * 0.31) * 2.6 + bass * 7.0;
     return depth * motion * (direction * drift + parallax * float2(11.0, 7.0));
 }
 
@@ -36,13 +36,30 @@ float RibbonOffset(float x, float phase)
 
 float3 SampleRibbon(float2 p, float weight, float phase)
 {
-    p.y += RibbonOffset(p.x, phase) * weight * motion;
+    p.y += RibbonOffset(p.x, phase) * weight * motion * (1.0 + 0.7 * treble);
     return ribbonMap.Sample(linearMirror, p / artSize).rgb;
+}
+
+// Waves of energy that run outwards from recent clicks. xy bends the picture, z is the light.
+float3 ClickWaves(float2 p)
+{
+    float3 result = 0.0;
+    for (int i = 0; i < 4; ++i)
+    {
+        float2 away = p - clicks[i].xy;
+        float r = length(away);
+        float age = clicks[i].z;
+        float front = (r - 40.0 - age * 1150.0) / (46.0 + age * 90.0);
+        float wave = exp(-front * front) * clicks[i].w * exp(-age * 2.4);
+        result += float3(away / max(r, 1.0) * wave * 16.0, wave);
+    }
+    return result;
 }
 
 float4 PsMain(Varyings i) : SV_Target
 {
-    float2 p = i.art;
+    float3 wave = ClickWaves(i.art);
+    float2 p = i.art - wave.xy;
     float depth = controlMap.Sample(linearMirror, p / artSize).g;
     float2 uv = (p - CrystalOffset(p, depth)) / artSize;
 
@@ -64,6 +81,20 @@ float4 PsMain(Varyings i) : SV_Target
     color *= 1.0 + control.r * (beat * 0.85 + shimmer * 0.10 * glow);
     color += float3(0.0, 0.85, 0.80) * control.a * (beat * 0.30 + 0.035 * glow);
 
+    // Music lights the core and reaches the outer edges with every beat.
+    float fromCore = length(p - kCore) / 1000.0;
+    float pulse = bass * glow * (0.25 + 1.1 * exp(-fromCore * fromCore * 3.0));
+    color *= 1.0 + control.r * pulse * 0.7;
+    color += float3(0.0, 0.85, 0.80) * control.a * pulse * 0.34;
+    ribbon *= 1.0 + weight * glow * (0.32 * bass + 0.22 * treble);
+
+    // The pointer works like a lamp, and a click sends its light across the crystal.
+    float2 toPointer = (p - pointer) / 190.0;
+    float lamp = exp(-dot(toPointer, toPointer)) * touch;
+    float light = lamp + wave.z * 2.4;
+    color *= 1.0 + lamp * 0.55 + control.r * light * 1.3;
+    color += float3(0.0, 0.85, 0.80) * light * (control.a * 0.34 + 0.012);
+
     float swirl = 0.5 + 0.5 * sin(time * 0.9 + p.x * 0.011 - p.y * 0.007);
     color += float3(0.26, 0.05, 0.42) * control.b * swirl * glow * 0.8;
 
@@ -82,8 +113,8 @@ float4 PsMain(Varyings i) : SV_Target
     float across = (p.x * artToClip.x + artToClip.z) * 0.5 + 0.5;
     float ends = saturate(across * 5.0) * saturate((1.0 - across) * 5.0);
     float runner = frac(Cycle(0.055) - across);
-    float light = 0.30 + 0.9 * glow * exp(-runner * 7.0) * (1.0 - exp(-runner * 90.0));
-    color += accent * light * ends * (exp(-toRail * toRail / 1.6) + 0.16 * exp(-abs(toRail) / 9.0));
+    float rail = 0.30 + 0.9 * glow * exp(-runner * 7.0) * (1.0 - exp(-runner * 90.0));
+    color += accent * rail * ends * (exp(-toRail * toRail / 1.6) + 0.16 * exp(-abs(toRail) / 9.0));
 
     color += (Hash2(i.position.xy) - 0.5) / 255.0;
     return float4(color, 1.0);

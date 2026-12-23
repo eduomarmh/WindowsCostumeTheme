@@ -39,7 +39,7 @@ Varyings VsMain(uint id : SV_VertexID, uint instance : SV_InstanceID)
     o.position = ArtToClip(center + corner * radius);
     o.local = corner;
     float twinkle = 0.65 + 0.35 * sin(6.2832 * Cycle(lerp(0.24, 0.64, a)) + seed);
-    o.light = sin(life * 3.1416) * twinkle * lerp(0.35, 0.9, b) * particleGain;
+    o.light = sin(life * 3.1416) * twinkle * lerp(0.35, 0.9, b) * particleGain * (1.0 + 0.8 * treble);
     return o;
 }
 

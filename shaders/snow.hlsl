@@ -12,9 +12,9 @@ cbuffer Snow : register(b1)
     float4 levels[32];  // height along the ledge after snow was pushed around, 1 where it is untouched
 };
 
-cbuffer Clumps : register(b2)
+cbuffer Pool : register(b2)
 {
-    float4 clumps[48];  // xy position, z radius, w opacity
+    float4 particles[48];  // xy position, z radius, w opacity
 };
 
 static const float3 kSnowLight = float3(0.90, 0.97, 1.00);
@@ -112,15 +112,22 @@ float4 PsFlake(FlakeVaryings i) : SV_Target
     return float4(lerp(kSnowLight, accent, 0.10) * alpha, alpha);
 }
 
-FlakeVaryings VsClump(uint id : SV_VertexID, uint instance : SV_InstanceID)
+FlakeVaryings VsParticle(uint id : SV_VertexID, uint instance : SV_InstanceID)
 {
-    float4 clump = clumps[instance];
+    float4 particle = particles[instance];
     float2 corner = float2(id & 1, id >> 1) * 2.0 - 1.0;
     FlakeVaryings o;
-    o.position = ArtToClip(clump.xy + corner * clump.z * step(0.001, clump.w));
+    o.position = ArtToClip(particle.xy + corner * particle.z * step(0.001, particle.w));
     o.local = corner;
-    o.look = float2(clump.w, 0.35);
+    o.look = float2(particle.w, 0.35);
     return o;
+}
+
+float4 PsSpark(FlakeVaryings i) : SV_Target
+{
+    float falloff = saturate(1.0 - dot(i.local, i.local));
+    float core = falloff * falloff;
+    return float4(lerp(accent, 1.0, core * 0.6) * core * i.look.x * 1.4, 0.0);
 }
 
 struct Varyings

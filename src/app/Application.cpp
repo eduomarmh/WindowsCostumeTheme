@@ -158,9 +158,9 @@ int Application::Run() {
         } else if (wake > WAIT_OBJECT_0 && wake < WAIT_OBJECT_0 + count) {
             DrawFrame(*running[wake - WAIT_OBJECT_0 - 1]);
         } else if (wake == WAIT_TIMEOUT) {
-            ForEachSurface([](DisplaySurface& surface) {
+            ForEachSurface([this](DisplaySurface& surface) {
                 if (surface.State() == Activity::Running) {
-                    surface.DrawNextFrame();
+                    surface.DrawNextFrame(sound_.Levels());
                 }
             });
         }
@@ -245,6 +245,7 @@ void Application::StopWallpaper() {
     KillTimer(controller_, kCoverTimer);
     clock_.Stop();
     surfaces_.clear();
+    UpdateSound();
     desktop_.RepaintDesktop();
 }
 
@@ -301,6 +302,7 @@ void Application::UpdateActivity() {
     if (!drawn) {
         return;
     }
+    UpdateSound();
 
     // Restoring a window that covers a display does not always change the focus, which is the event we rely on.
     // Set on every check, because the displays may have been asleep when the state last changed.
@@ -314,6 +316,12 @@ void Application::UpdateActivity() {
     }
 }
 
+void Application::UpdateSound() {
+    const bool animated = std::any_of(surfaces_.begin(), surfaces_.end(),
+                                      [](const auto& surface) { return surface->State() == Activity::Running; });
+    sound_.Enable(settings_.soundReactive && animated);
+}
+
 void Application::OnClock() {
     ForEachSurface([](DisplaySurface& surface) {
         if (surface.State() == Activity::Idle) {
@@ -325,7 +333,7 @@ void Application::OnClock() {
 
 void Application::DrawFrame(DisplaySurface& surface) {
     try {
-        surface.DrawNextFrame();
+        surface.DrawNextFrame(sound_.Levels());
         graphicsFailures_ = 0;
     } catch (const HResultError& error) {
         HandleGraphicsFailure(error.what());
