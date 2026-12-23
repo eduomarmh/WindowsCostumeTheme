@@ -15,6 +15,17 @@ public static class Shell {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+
+    public static string Foreground() { return ClassOf(GetForegroundWindow()); }
+
+    public static void Click(int x, int y) {
+        SetCursorPos(x, y);
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+    }
 
     public static string ClassOf(IntPtr window) {
         var name = new StringBuilder(128);
@@ -67,6 +78,9 @@ try {
     Write-Host "Samples lit by the artwork: $energy"
     if ($energy -lt 100) { throw 'The artwork is not visible on the desktop' }
 
+    [Shell]::Click([int]($size.Width * 0.6), [int]($size.Height * 0.4))
+    Start-Sleep -Seconds 2
+    Write-Host "Foreground window: $([Shell]::Foreground())"
     $active = Measure-Cpu $process 10
 
     $cover = Start-Process powershell -WindowStyle Maximized -PassThru -ArgumentList '-NoProfile', '-Command', @'
@@ -79,6 +93,7 @@ $form.Add_Shown({ $form.Activate() })
     Start-Sleep -Seconds 8
     $paused = Measure-Cpu $process 20
     Write-Host ("Processor time per second: {0:N1} ms on the desktop, {1:N2} ms behind a window" -f $active, $paused)
+    if ($active -lt 5 -or $active -lt $paused * 5) { throw 'The artwork is not animated while the desktop is in use' }
     if ($paused -gt 2) { throw 'The program keeps working while the desktop is not in use' }
 }
 finally {

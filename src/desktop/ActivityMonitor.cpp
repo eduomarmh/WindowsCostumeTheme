@@ -25,7 +25,13 @@ bool IsApplicationWindow(HWND window) {
         return false;
     }
     constexpr LONG_PTR kUtilityStyles = WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
-    if (GetWindowLongPtrW(window, GWL_EXSTYLE) & kUtilityStyles) {
+    const auto extended = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    if (extended & kUtilityStyles) {
+        return false;
+    }
+    // Performance overlays and launchers keep invisible frameless layers above the desktop.
+    const bool framed = (GetWindowLongPtrW(window, GWL_STYLE) & WS_CAPTION) == WS_CAPTION;
+    if (!framed && (extended & WS_EX_LAYERED)) {
         return false;
     }
     DWORD process = 0;
