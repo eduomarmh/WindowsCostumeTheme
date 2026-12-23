@@ -43,6 +43,9 @@ public static class Shell {
         mouse_event(4, 0, 0, 0, UIntPtr.Zero);
     }
 
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(long point);
+    public static string ClassAt(int x, int y) { return ClassOf(WindowFromPoint(((long)y << 32) | (uint)x)); }
+
     public static string ClassOf(IntPtr window) {
         var name = new StringBuilder(128);
         GetClassName(window, name, name.Capacity);
@@ -146,20 +149,21 @@ try {
     [void][Shell]::GetWindowRect($card, [ref] $before)
     $width = $before.Right - $before.Left
     $height = $before.Bottom - $before.Top
-    [Shell]::Click([int]($before.Left + $width * 0.5), [int]($before.Top + $height * 0.867))
-    Start-Sleep -Seconds 3
-    if (-not (Select-String -Path $log -Pattern 'Pause was pressed' -Quiet)) { throw 'The card button is not working' }
-    Write-Host 'The music card button reaches the player'
     [Shell]::Drag([int]($before.Left + $width * 0.7), [int]($before.Top + $height * 0.25), -150, 60)
     Start-Sleep -Seconds 2
     $after = New-Object Shell+Rect
     [void][Shell]::GetWindowRect($card, [ref] $after)
     $place = (Select-String -Path $settings -Pattern '^music_(left|top)=.*').Line -join ' '
     Write-Host "The music card moved by $($after.Left - $before.Left), $($after.Top - $before.Top): $place"
+    Write-Host "The music card target is $([Shell]::ClassAt([int]($after.Left + $width * 0.5), [int]($after.Top + $height * 0.867)))"
     if ([Math]::Abs($after.Left - $before.Left + 150) -gt 3 -or [Math]::Abs($after.Top - $before.Top - 60) -gt 3) {
         throw 'The music card is not where it was dropped'
     }
     if ($place -match 'music_left=2196') { throw 'The place of the music card is not saved' }
+    [Shell]::Click([int]($after.Left + $width * 0.5), [int]($after.Top + $height * 0.867))
+    Start-Sleep -Seconds 3
+    if (-not (Select-String -Path $log -Pattern 'Pause was pressed' -Quiet)) { throw 'The card button is not working' }
+    Write-Host 'The music card button reaches the player'
     $song.Kill()
     Start-Sleep -Seconds 3
     if ([Shell]::FindOnDesktop('CostumeThemeHotspot', 100) -ne [IntPtr]::Zero) { throw 'The music card is not hidden after the music' }
