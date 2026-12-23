@@ -1,31 +1,37 @@
 # Windhawk mod: Windows 11 Start Menu Styler
-# Same glass as the taskbar capsules, rounded corners, no recommendations.
-theme: TranslucentStartMenu
+# Glass cards in the colors of the taskbar capsules, no recommendations.
+theme: LiquidGlass2
 styleConstants:
-  - CommonBgBrush=<WindhawkBlur BlurAmount="22" TintColor="{ThemeResource SystemChromeMediumColor}" TintOpacity="0.40" />
-  - CapsuleBorder=<LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#60909090" Offset="0" /><GradientStop Color="#20808080" Offset="1" /></LinearGradientBrush>
+  - Rim=<LinearGradientBrush StartPoint="0,0" EndPoint="1,1" Opacity="0.75"><GradientStop Color="{ThemeResource SystemAccentColorLight1}" Offset="0" /><GradientStop Color="#30FFFFFF" Offset="0.35" /><GradientStop Color="#18FFFFFF" Offset="0.65" /><GradientStop Color="{ThemeResource SystemAccentColor}" Offset="1" /></LinearGradientBrush>
+  - SoftRim=<LinearGradientBrush StartPoint="0,0" EndPoint="1,1" Opacity="0.40"><GradientStop Color="{ThemeResource SystemAccentColorLight1}" Offset="0" /><GradientStop Color="#20FFFFFF" Offset="0.5" /><GradientStop Color="{ThemeResource SystemAccentColor}" Offset="1" /></LinearGradientBrush>
 controlStyles:
+  # Main panel
   - target: Border#AcrylicBorder
     styles:
-      - CornerRadius=24
+      - Background:=<WindhawkBlur BlurAmount="16" TintColor="#99071418" />
       - BorderThickness=1
-      - BorderBrush:=$CapsuleBorder
-  - target: Border#StartDropShadow
+      - BorderBrush:=$Rim
+  # Search page
+  - target: Border#AppBorder, Border#AccentAppBorder
     styles:
-      - CornerRadius=24
-  - target: Border#dropshadow
+      - Background:=<WindhawkBlur BlurAmount="16" TintColor="#99071418" />
+      - BorderThickness=1
+      - BorderBrush:=$Rim
+  # Card behind the pinned apps
+  - target: StartMenu.PinnedList#StartMenuPinnedList > Grid#Root > GridView#PinnedList > Border
     styles:
-      - CornerRadius=24
-  - target: Border#AppBorder
+      - Background:=<SolidColorBrush Color="#40000A0D" />
+      - BorderThickness=1
+      - BorderBrush:=$SoftRim
+  # Floating bar with the account and the power button
+  - target: Grid#NavPanePlaceholder
     styles:
-      - CornerRadius=24
-  - target: StartMenu.SearchBoxToggleButton > Grid > Border#BorderElement
+      - Background:=<WindhawkBlur BlurAmount="18" TintColor="#A00A1C22" />
+      - BorderThickness=1
+      - BorderBrush:=$SoftRim
+  - target: TextBlock#AllListHeadingText
     styles:
-      - CornerRadius=18
-  # The theme forces white labels, which are unreadable in light mode.
-  - target: TextBlock#Text
-    styles:
-      - Foreground:=<SolidColorBrush Color="{ThemeResource SystemBaseHighColor}" />
+      - Text=All apps
   - target: Grid#TopLevelSuggestionsRoot
     styles:
       - Visibility=Collapsed
