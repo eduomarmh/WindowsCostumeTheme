@@ -2,10 +2,6 @@
 
 #include "core/Error.h"
 
-#include <wincodec.h>
-
-#include <vector>
-
 namespace costume {
 namespace {
 
@@ -82,37 +78,10 @@ void GraphicsDevice::Trim() const {
 
 ComPtr<ID3D11ShaderResourceView> CreateTextureFromImage(ID3D11Device* device, std::span<const std::byte> file,
                                                         ImageSize size) {
-    ComPtr<IWICImagingFactory> factory;
-    ComPtr<IWICStream> stream;
-    ComPtr<IWICBitmapDecoder> decoder;
-    ComPtr<IWICBitmapFrameDecode> frame;
-    ComPtr<IWICFormatConverter> converter;
-    ComPtr<IWICBitmapScaler> scaler;
-
-    ThrowIfFailed(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)),
-                  "WICImagingFactory");
-    ThrowIfFailed(factory->CreateStream(&stream), "WICStream");
-    auto* bytes = reinterpret_cast<BYTE*>(const_cast<std::byte*>(file.data()));
-    ThrowIfFailed(stream->InitializeFromMemory(bytes, static_cast<DWORD>(file.size())), "WICStreamMemory");
-    ThrowIfFailed(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder),
-                  "WICDecoder");
-    ThrowIfFailed(decoder->GetFrame(0, &frame), "WICFrame");
-    ThrowIfFailed(factory->CreateFormatConverter(&converter), "WICConverter");
-    ThrowIfFailed(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0,
-                                        WICBitmapPaletteTypeCustom),
-                  "WICConverterInitialize");
-    ThrowIfFailed(factory->CreateBitmapScaler(&scaler), "WICScaler");
-    ThrowIfFailed(scaler->Initialize(converter.Get(), size.width, size.height, WICBitmapInterpolationModeFant),
-                  "WICScalerInitialize");
-
-    const UINT stride = size.width * 4;
-    std::vector<BYTE> pixels(static_cast<std::size_t>(stride) * size.height);
-    ThrowIfFailed(scaler->CopyPixels(nullptr, stride, static_cast<UINT>(pixels.size()), pixels.data()),
-                  "WICCopyPixels");
-
+    const auto pixels = DecodeImage(file, size, AlphaMode::Straight);
     const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_B8G8R8A8_UNORM, size.width, size.height, 1, 1,
                                      D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_IMMUTABLE);
-    const D3D11_SUBRESOURCE_DATA initial{pixels.data(), stride, 0};
+    const D3D11_SUBRESOURCE_DATA initial{pixels.data(), size.width * 4, 0};
     ComPtr<ID3D11Texture2D> texture;
     ComPtr<ID3D11ShaderResourceView> view;
     ThrowIfFailed(device->CreateTexture2D(&desc, &initial, &texture), "CreateTexture2D");

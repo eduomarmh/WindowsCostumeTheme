@@ -1,6 +1,8 @@
 #include "ui/Canvas.h"
 
 #include "core/Error.h"
+#include "core/Image.h"
+#include "core/Resource.h"
 
 namespace costume::ui {
 namespace {
@@ -103,6 +105,21 @@ void Canvas::StrokeCircle(D2D1_POINT_2F center, float radius, Color color, float
 
 void Canvas::Line(D2D1_POINT_2F from, D2D1_POINT_2F to, Color color, float width) {
     target_->DrawLine({MirrorX(from.x), from.y}, {MirrorX(to.x), to.y}, Brush(color), width, roundStroke_.Get());
+}
+
+void Canvas::Image(int resource, D2D1_RECT_F rect) {
+    auto& image = images_[resource];
+    if (!image) {
+        // Decoded for the largest size it is shown at, on a display scaled to 200 percent.
+        const UINT width = static_cast<UINT>((rect.right - rect.left) * 2);
+        const UINT height = static_cast<UINT>((rect.bottom - rect.top) * 2);
+        const auto pixels = DecodeImage(LoadEmbedded(resource), {width, height}, AlphaMode::Premultiplied);
+        const auto format = D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
+        ThrowIfFailed(target_->CreateBitmap(D2D1::SizeU(width, height), pixels.data(), width * 4,
+                                            D2D1::BitmapProperties(format), &image),
+                      "CreateBitmap");
+    }
+    target_->DrawBitmap(image.Get(), Mirror(rect));
 }
 
 void Canvas::Text(std::wstring_view text, D2D1_RECT_F rect, Font font, Color color, Align align) {

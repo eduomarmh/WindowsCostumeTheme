@@ -13,6 +13,8 @@ public static class Shell {
     [DllImport("user32.dll")] static extern bool EnumWindows(Visitor visitor, IntPtr param);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Visitor visitor, IntPtr param);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string name, string title);
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr window);
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
@@ -57,6 +59,15 @@ function Measure-Cpu([System.Diagnostics.Process] $Process, [int] $Seconds) {
 $settings = Join-Path $env:LOCALAPPDATA 'WindowsCostumeTheme/settings.ini'
 $process = Start-Process -FilePath $Executable -ArgumentList '--preview', '--settings' -PassThru
 Start-Sleep -Seconds 8
+$window = [Shell]::FindWindow('CostumeThemeSettings', [NullString]::Value)
+$frame = New-Object Shell+Rect
+[void][Shell]::GetWindowRect($window, [ref] $frame)
+$scale = [Shell]::GetDpiForWindow($window) / 96
+# Center of the switch in the fifth row, measured from the lower right corner of the window.
+[Shell]::Click([int]($frame.Right - 77 * $scale), [int]($frame.Bottom - (610 - 84 - 4 * 72 - 32 + 8) * $scale))
+Start-Sleep -Seconds 2
+if (-not (Select-String -Path $settings -Pattern '^show_icon_button=0$' -Quiet)) { throw 'A mouse click did not change the switch' }
+Write-Host 'A mouse click changes a switch'
 & $Executable --quit
 if (-not $process.WaitForExit(5000)) { $process.Kill(); throw 'The settings window blocks closing' }
 if (-not (Select-String -Path $settings -Pattern '^display_name=Eng\. Omar$' -Quiet)) {
@@ -64,6 +75,7 @@ if (-not (Select-String -Path $settings -Pattern '^display_name=Eng\. Omar$' -Qu
 }
 Write-Host 'Opening the settings window leaves the settings untouched'
 
+Remove-Item $settings
 (New-Object -ComObject Shell.Application).MinimizeAll()
 Start-Sleep -Seconds 2
 $process = Start-Process -FilePath $Executable -PassThru

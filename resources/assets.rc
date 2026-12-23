@@ -4,6 +4,8 @@ IDR_ART_BASE RCDATA "assets/base.jpg"
 IDR_ART_RIBBONS RCDATA "assets/ribbons.jpg"
 IDR_ART_CONTROL RCDATA "assets/control.png"
 IDR_FONT RCDATA "assets/orbitron.ttf"
+IDR_APP_LOGO RCDATA "assets/app.png"
+IDR_COMPANY_LOGO RCDATA "assets/company.png"
 
 IDR_SHADER_COMMON RCDATA "shaders/common.hlsli"
 IDR_SHADER_SCENE RCDATA "shaders/scene.hlsl"

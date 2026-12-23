@@ -7,6 +7,7 @@
 #include <dwrite.h>
 
 #include <array>
+#include <map>
 #include <string_view>
 
 namespace costume::ui {
@@ -24,6 +25,8 @@ inline constexpr Color kBorder{0.110f, 0.153f, 0.176f};
 inline constexpr Color kControl{0.125f, 0.169f, 0.196f};
 inline constexpr Color kText{0.925f, 0.957f, 0.965f};
 inline constexpr Color kMuted{0.560f, 0.640f, 0.675f};
+inline constexpr Color kChat{0.145f, 0.827f, 0.400f};
+inline constexpr Color kOnChat{1.0f, 1.0f, 1.0f};
 inline constexpr Color kOnAccent{0.020f, 0.055f, 0.060f};
 }  // namespace palette
 
@@ -54,6 +57,7 @@ public:
     void FillCircle(D2D1_POINT_2F center, float radius, Color color);
     void StrokeCircle(D2D1_POINT_2F center, float radius, Color color, float width);
     void Line(D2D1_POINT_2F from, D2D1_POINT_2F to, Color color, float width);
+    void Image(int resource, D2D1_RECT_F rect);
     void Text(std::wstring_view text, D2D1_RECT_F rect, Font font, Color color, Align align = Align::Leading);
 
 private:
@@ -65,6 +69,7 @@ private:
     ComPtr<ID2D1SolidColorBrush> brush_;
     ComPtr<ID2D1StrokeStyle> roundStroke_;
     std::array<ComPtr<IDWriteTextFormat>, static_cast<std::size_t>(Font::Count)> fonts_;
+    std::map<int, ComPtr<ID2D1Bitmap>> images_;
     bool rightToLeft_ = false;
 };
 

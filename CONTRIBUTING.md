@@ -16,7 +16,8 @@
 
 ## Security
 
-- The program never asks for administrator rights and never opens a network connection.
+- The program never asks for administrator rights and never opens a network connection. Links are handed
+  to the default browser, and only after a click.
 - Libraries are loaded from the system directory only.
 - Everything read from disk is validated before use.
 

@@ -39,11 +39,16 @@ struct Button {
 // Only reserves the space; the native edit control placed on top handles input methods and selection.
 struct NameField {};
 
+// Card with the author of the program. Pressing the button opens a chat.
+struct Developer {
+    std::function<void()> contact;
+};
+
 struct Caption {
     std::wstring text;
 };
 
-using Control = std::variant<Toggle, Slider, Choice, Swatches, Button, NameField, Caption>;
+using Control = std::variant<Toggle, Slider, Choice, Swatches, Button, NameField, Developer, Caption>;
 
 struct Row {
     Str label;
@@ -65,6 +70,7 @@ void PressControl(const Control& control, float position, bool dragging);
 // direction is -1 or 1 for the arrow keys and 0 for Enter or Space.
 void KeyControl(const Control& control, int direction);
 
-inline constexpr float kControlHeight = 32.0f;
+float RowHeight(const Control& control);
+float ControlHeight(const Control& control);
 
 }  // namespace costume::ui

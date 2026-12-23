@@ -59,6 +59,7 @@ private:
     void Paint();
     void DrawSidebar(Canvas& canvas, Color accent) const;
     void DrawPageIcon(Canvas& canvas, Page page, D2D1_POINT_2F center, Color color) const;
+    void DrawDeveloper(Canvas& canvas, D2D1_RECT_F rect) const;
     void DrawRow(Canvas& canvas, std::size_t index, Color accent) const;
 
     D2D1_RECT_F RowRect(std::size_t index) const;

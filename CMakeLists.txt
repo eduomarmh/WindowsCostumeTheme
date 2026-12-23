@@ -30,6 +30,7 @@ else()
 endif()
 
 add_library(costume_core STATIC
+    src/core/Image.cpp
     src/core/Resource.cpp
     src/core/Settings.cpp
     src/core/Strings.cpp
@@ -43,7 +44,9 @@ target_link_libraries(costume_core PUBLIC
     costume_options d3d11 dxgi dxguid dwrite windowscodecs ole32 shell32 uuid)
 
 set_source_files_properties(resources/assets.rc PROPERTIES OBJECT_DEPENDS
-    "${CMAKE_SOURCE_DIR}/shaders/common.hlsli;${CMAKE_SOURCE_DIR}/shaders/scene.hlsl;${CMAKE_SOURCE_DIR}/shaders/particles.hlsl;${CMAKE_SOURCE_DIR}/shaders/overlay.hlsl;${CMAKE_SOURCE_DIR}/shaders/bake.hlsl;${CMAKE_SOURCE_DIR}/assets/base.jpg;${CMAKE_SOURCE_DIR}/assets/ribbons.jpg;${CMAKE_SOURCE_DIR}/assets/control.png;${CMAKE_SOURCE_DIR}/assets/orbitron.ttf")
+    "${CMAKE_SOURCE_DIR}/shaders/common.hlsli;${CMAKE_SOURCE_DIR}/shaders/scene.hlsl;${CMAKE_SOURCE_DIR}/shaders/particles.hlsl;${CMAKE_SOURCE_DIR}/shaders/overlay.hlsl;${CMAKE_SOURCE_DIR}/shaders/bake.hlsl;${CMAKE_SOURCE_DIR}/assets/base.jpg;${CMAKE_SOURCE_DIR}/assets/ribbons.jpg;${CMAKE_SOURCE_DIR}/assets/control.png;${CMAKE_SOURCE_DIR}/assets/orbitron.ttf;${CMAKE_SOURCE_DIR}/assets/app.png;${CMAKE_SOURCE_DIR}/assets/company.png")
+set_source_files_properties(resources/app.rc PROPERTIES OBJECT_DEPENDS
+    "${CMAKE_SOURCE_DIR}/resources/app.ico;${CMAKE_SOURCE_DIR}/resources/app.manifest")
 include_directories(${CMAKE_SOURCE_DIR})
 
 configure_file(src/version.h.in ${CMAKE_BINARY_DIR}/generated/version.h @ONLY)

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/Image.h"
 #include "core/Win.h"
 
 #include <d3d11_1.h>
@@ -26,11 +27,6 @@ private:
     ComPtr<IDXGIFactory2> factory_;
     ComPtr<ID3D11Device> device_;
     ComPtr<ID3D11DeviceContext> context_;
-};
-
-struct ImageSize {
-    UINT width;
-    UINT height;
 };
 
 // Decodes an embedded image straight to the requested size, which keeps texture memory proportional to the screen.

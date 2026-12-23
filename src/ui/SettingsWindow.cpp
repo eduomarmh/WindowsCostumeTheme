@@ -2,9 +2,11 @@
 
 #include "core/Text.h"
 #include "desktop/Autostart.h"
+#include "resource.h"
 #include "version.h"
 
 #include <dwmapi.h>
+#include <shellapi.h>
 
 #include <cmath>
 
@@ -21,8 +23,8 @@ constexpr float kSidebar = 220;
 constexpr float kContentLeft = kSidebar + 28;
 constexpr float kContentRight = kWidth - 28;
 constexpr float kRowsTop = 84;
-constexpr float kRowHeight = 64;
-constexpr float kRowPitch = 72;
+constexpr float kRowGap = 8;
+constexpr wchar_t kContactLink[] = L"https://wa.me/201559040904";
 
 // Named in recent SDK headers only.
 constexpr DWORD kUseDarkFrame = 20;
@@ -205,6 +207,9 @@ std::vector<Row> SettingsWindow::BuildRows() {
         }
         default:
             return {
+                {Str::DeveloperName, Str::CompanyName, Developer{[this] {
+                     ShellExecuteW(window_, L"open", kContactLink, nullptr, nullptr, SW_SHOWNORMAL);
+                 }}},
                 {Str::VersionLabel, Str::VersionHint, Caption{COSTUME_VERSION}},
                 {Str::ResetLabel, Str::ResetHint, Button{Str::ResetButton, [this] {
                      Settings defaults;
@@ -247,7 +252,7 @@ void SettingsWindow::PlaceNameField() {
     const float scale = static_cast<float>(GetDpiForWindow(window_)) / 96.0f;
     const auto px = [scale](float value) { return static_cast<int>(std::lround(value * scale)); };
     SetWindowPos(nameField_, nullptr, px(rect.left + 10), px(rect.top + 6), px(rect.right - rect.left - 20),
-                 px(kControlHeight - 11), SWP_NOZORDER | SWP_NOACTIVATE);
+                 px(rect.bottom - rect.top - 11), SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 D2D1_RECT_F SettingsWindow::PageRect(int index) const {
@@ -256,15 +261,19 @@ D2D1_RECT_F SettingsWindow::PageRect(int index) const {
 }
 
 D2D1_RECT_F SettingsWindow::RowRect(std::size_t index) const {
-    const float top = kRowsTop + static_cast<float>(index) * kRowPitch;
-    return {kContentLeft, top, kContentRight, top + kRowHeight};
+    float top = kRowsTop;
+    for (std::size_t i = 0; i < index; ++i) {
+        top += RowHeight(rows_[i].control) + kRowGap;
+    }
+    return {kContentLeft, top, kContentRight, top + RowHeight(rows_[index].control)};
 }
 
 D2D1_RECT_F SettingsWindow::ControlRect(std::size_t index) const {
     const auto row = RowRect(index);
     const float right = row.right - 18;
-    const float top = row.top + (kRowHeight - kControlHeight) / 2;
-    return {right - ControlWidth(rows_[index].control), top, right, top + kControlHeight};
+    const float height = ControlHeight(rows_[index].control);
+    const float top = (row.top + row.bottom - height) / 2;
+    return {right - ControlWidth(rows_[index].control), top, right, top + height};
 }
 
 Color SettingsWindow::Accent() const {
@@ -311,7 +320,8 @@ void SettingsWindow::DrawSidebar(Canvas& canvas, Color accent) const {
     const Language language = host_.Current().language;
     canvas.FillRound({-12, -12, kSidebar, kHeight + 12}, 0, palette::kSidebar);
     canvas.Line({kSidebar, 0}, {kSidebar, kHeight}, palette::kBorder, 1);
-    canvas.Text(L"Costume Theme", {26, 26, kSidebar - 10, 58}, Font::Label, palette::kText);
+    canvas.Image(IDR_APP_LOGO, {22, 25, 56, 59});
+    canvas.Text(L"Costume Theme", {66, 26, kSidebar - 6, 58}, Font::Label, palette::kText);
 
     for (int i = 0; i < kPageCount; ++i) {
         const auto rect = PageRect(i);
@@ -331,6 +341,23 @@ void SettingsWindow::DrawSidebar(Canvas& canvas, Color accent) const {
     }
 }
 
+void SettingsWindow::DrawDeveloper(Canvas& canvas, D2D1_RECT_F rect) const {
+    constexpr float kLogo = 72;
+    const Language language = host_.Current().language;
+    const float top = (rect.top + rect.bottom - kLogo) / 2;
+    canvas.Image(IDR_COMPANY_LOGO, {rect.left + 18, top, rect.left + 18 + kLogo, top + kLogo});
+
+    const float left = rect.left + 18 + kLogo + 18;
+    const float right = rect.right - 80;
+    const auto line = [&](Str text, float offset, Font font, Color color) {
+        canvas.Text(Text(text, language), {left, rect.top + offset, right, rect.top + offset + 22}, font, color);
+    };
+    line(Str::DeveloperRole, 9, Font::Hint, palette::kMuted);
+    line(Str::DeveloperName, 30, Font::Label, palette::kText);
+    line(Str::CompanyName, 54, Font::Control, palette::kText);
+    line(Str::CompanyTagline, 75, Font::Hint, palette::kMuted);
+}
+
 void SettingsWindow::DrawRow(Canvas& canvas, std::size_t index, Color accent) const {
     const Language language = host_.Current().language;
     const Row& row = rows_[index];
@@ -340,6 +367,12 @@ void SettingsWindow::DrawRow(Canvas& canvas, std::size_t index, Color accent) co
 
     canvas.FillRound(rect, 10, hovered_ == index ? palette::kCardHover : palette::kCard);
     canvas.StrokeRound(rect, 10, focused ? accent : palette::kBorder, focused ? 1.5f : 1.0f);
+
+    if (std::holds_alternative<Developer>(row.control)) {
+        DrawDeveloper(canvas, rect);
+        DrawControl(canvas, row.control, control, {language, accent});
+        return;
+    }
 
     const float textRight = control.left - 16;
     canvas.Text(Text(row.label, language), {rect.left + 18, rect.top + 11, textRight, rect.top + 33}, Font::Label,

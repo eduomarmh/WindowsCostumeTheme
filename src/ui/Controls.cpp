@@ -10,6 +10,7 @@ constexpr float kSliderTrack = 200;
 constexpr float kSliderValue = 48;
 constexpr float kSwatchPitch = 38;
 constexpr int kSliderStep = 5;
+constexpr float kContactSize = 46;
 
 template <typename... Handlers>
 struct Overloaded : Handlers... {
@@ -76,6 +77,19 @@ void Draw(Canvas& canvas, const Button& button, D2D1_RECT_F r, const ControlStyl
     canvas.Text(Text(button.label, style.language), r, Font::Control, palette::kText, Align::Center);
 }
 
+void Draw(Canvas& canvas, const Developer&, D2D1_RECT_F r, const ControlStyle&) {
+    const D2D1_POINT_2F center{(r.left + r.right) / 2, CenterY(r)};
+    canvas.FillCircle(center, kContactSize / 2, palette::kChat);
+
+    // Speech bubble with three dots.
+    canvas.StrokeCircle(center, 10, palette::kOnChat, 2);
+    canvas.Line({center.x - 9, center.y + 5}, {center.x - 11, center.y + 11}, palette::kOnChat, 2);
+    canvas.Line({center.x - 11, center.y + 11}, {center.x - 5, center.y + 9}, palette::kOnChat, 2);
+    for (const float x : {-4.5f, 0.0f, 4.5f}) {
+        canvas.FillCircle({center.x + x, center.y}, 1.5f, palette::kOnChat);
+    }
+}
+
 void Draw(Canvas& canvas, const NameField&, D2D1_RECT_F r, const ControlStyle&) {
     canvas.FillRound(r, 8, palette::kControl);
 }
@@ -94,9 +108,16 @@ float ControlWidth(const Control& control) {
                           [](const Swatches&) { return kSwatchPitch * static_cast<float>(kAccents.size()); },
                           [](const Button&) { return 120.0f; },
                           [](const NameField&) { return 240.0f; },
+                          [](const Developer&) { return kContactSize; },
                           [](const Caption&) { return 80.0f; },
                       },
                       control);
+}
+
+float RowHeight(const Control& control) { return std::holds_alternative<Developer>(control) ? 108.0f : 64.0f; }
+
+float ControlHeight(const Control& control) {
+    return std::holds_alternative<Developer>(control) ? kContactSize : 32.0f;
 }
 
 void DrawControl(Canvas& canvas, const Control& control, D2D1_RECT_F bounds, const ControlStyle& style) {
@@ -117,6 +138,7 @@ void PressControl(const Control& control, float position, bool dragging) {
                    [position](const Choice& c) { c.set(SegmentAt(position, c.options.size())); },
                    [position](const Swatches& c) { c.set(SegmentAt(position, kAccents.size())); },
                    [](const Button& c) { c.press(); },
+                   [](const Developer& c) { c.contact(); },
                    [](const auto&) {},
                },
                control);
@@ -135,6 +157,11 @@ void KeyControl(const Control& control, int direction) {
                    [direction](const Button& c) {
                        if (direction == 0) {
                            c.press();
+                       }
+                   },
+                   [direction](const Developer& c) {
+                       if (direction == 0) {
+                           c.contact();
                        }
                    },
                    [](const auto&) {},

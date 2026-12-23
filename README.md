@@ -91,5 +91,7 @@ Project rules are listed in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Copyright
 
+Developed by Omar Mahmoud Hosny, Zahran Software.
+
 Copyright (c) 2026 Zahran Software. All rights reserved. See [LICENSE](LICENSE) and
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
