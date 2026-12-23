@@ -9,6 +9,7 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace costume {
@@ -19,6 +20,7 @@ constexpr UINT kTrayEvent = WM_APP + 2;
 constexpr UINT kCloseSettings = WM_APP + 3;
 constexpr UINT kIconButtonClicked = WM_APP + 4;
 constexpr UINT kTrackChanged = WM_APP + 5;
+constexpr UINT kMusicCardMoved = WM_APP + 6;
 
 constexpr UINT_PTR kRetryTimer = 1;
 constexpr UINT_PTR kSaveTimer = 2;
@@ -230,10 +232,15 @@ bool Application::CreateSurfaces() {
         icons_.Bind(desktop_.IconView());
     }
     for (const auto& display : WantedDisplays()) {
-        auto surface = std::make_unique<DisplaySurface>(display, [this] {
-            // Posted, because the action may replace the window that is reporting the click.
-            PostMessageW(controller_, kIconButtonClicked, 0, 0);
-        });
+        // Posted, because the actions may replace the window that is reporting them.
+        auto surface = std::make_unique<DisplaySurface>(
+            display, DisplaySurface::Callbacks{
+                         [this] { PostMessageW(controller_, kIconButtonClicked, 0, 0); },
+                         [this](MediaCommand command) { media_->Send(command); },
+                         [this](Point corner) {
+                             PostMessageW(controller_, kMusicCardMoved, static_cast<WPARAM>(std::lround(corner.x)),
+                                          static_cast<LPARAM>(std::lround(corner.y)));
+                         }});
         const bool started = options_.preview ? surface->StartPreview(settings_)
                                               : surface->StartOnDesktop(desktop_, settings_, icons_.Visible());
         if (!started) {
@@ -345,9 +352,6 @@ void Application::OnClock() {
 void Application::DrawFrame(DisplaySurface& surface) {
     try {
         surface.DrawNextFrame(sound_.Levels());
-        if (const auto command = surface.TakeMediaCommand()) {
-            media_->Send(*command);
-        }
         graphicsFailures_ = 0;
     } catch (const HResultError& error) {
         HandleGraphicsFailure(error.what());
@@ -508,6 +512,13 @@ LRESULT Application::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         case kTrackChanged:
             OnTrackChanged();
             return 0;
+        case kMusicCardMoved: {
+            Settings next = settings_;
+            next.musicLeft = static_cast<int>(static_cast<INT_PTR>(wParam));
+            next.musicTop = static_cast<int>(lParam);
+            Change(next);
+            return 0;
+        }
         case kCloseSettings:
             settingsWindow_.reset();
             UpdateActivity();

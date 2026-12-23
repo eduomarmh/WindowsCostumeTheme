@@ -131,6 +131,24 @@ void MusicCard::SetTrack(const Track& track) {
     track_ = track;
 }
 
+void MusicCard::MoveTo(Point corner, const Box& visibleArea) noexcept {
+    constexpr float kSnapDistance = 18.0f;
+    constexpr float kMargin = 12.0f;
+    const Box& home = layout::kMusicCard;
+    const auto place = [](float value, float origin, float low, float high) {
+        const float snapped = std::fabs(value - origin) < kSnapDistance ? origin : value;
+        return std::clamp(snapped, low, std::max(low, high));
+    };
+    const float left = place(corner.x, home.left, visibleArea.left + kMargin, visibleArea.Right() - home.width - kMargin);
+    const float top = place(corner.y, home.top, visibleArea.top + kMargin, visibleArea.Bottom() - home.height - kMargin);
+    offset_ = {left - home.left, top - home.top};
+}
+
+Box MusicCard::Area() const noexcept {
+    const Box& home = layout::kMusicCard;
+    return {home.left + offset_.x, home.top + offset_.y, home.width, home.height};
+}
+
 void MusicCard::Advance(float seconds, bool animated, std::optional<Point> pointer) noexcept {
     const bool recent = pausedAt_ != 0 && GetTickCount64() - pausedAt_ < kStayAfterPauseMs;
     const bool wanted = enabled_ && track_.present && (track_.playing || recent);
@@ -138,6 +156,10 @@ void MusicCard::Advance(float seconds, bool animated, std::optional<Point> point
         opacity_ = std::clamp(opacity_ + (wanted ? seconds : -seconds) / kFadeSeconds, 0.0f, 1.0f);
     } else {
         opacity_ = wanted ? 1.0f : 0.0f;
+    }
+    glow_ += ((held_ ? 1.0f : 0.0f) - glow_) * (1.0f - std::exp(-seconds * 12.0f));
+    if (pointer) {
+        pointer = Point{pointer->x - offset_.x, pointer->y - offset_.y};
     }
     for (std::size_t i = 0; i < kButtonCount; ++i) {
         const Point& c = kButtonCenters[i];
@@ -154,7 +176,7 @@ std::optional<MediaCommand> MusicCard::CommandAt(Point position) const noexcept 
     }
     for (std::size_t i = 0; i < kButtonCount; ++i) {
         const Point& c = kButtonCenters[i];
-        if (Usable(static_cast<Button>(i)) && std::hypot(position.x - c.x, position.y - c.y) < kHitRadius) {
+        if (Usable(static_cast<Button>(i)) && std::hypot(position.x - offset_.x - c.x, position.y - offset_.y - c.y) < kHitRadius) {
             return kCommands[i];
         }
     }

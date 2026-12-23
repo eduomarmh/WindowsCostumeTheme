@@ -18,6 +18,7 @@ struct Box {
 
     float Right() const noexcept { return left + width; }
     float Bottom() const noexcept { return top + height; }
+    bool Contains(Point p) const noexcept { return p.x >= left && p.x < Right() && p.y >= top && p.y < Bottom(); }
     Box Inflated(float amount) const noexcept {
         return {left - amount, top - amount, width + 2 * amount, height + 2 * amount};
     }

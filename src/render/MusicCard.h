@@ -28,9 +28,16 @@ public:
     // The command of the button at a position, if it can be used now.
     std::optional<MediaCommand> CommandAt(Point position) const noexcept;
 
+    // Moves the upper left corner, but never beyond the visible area. Snaps to the default place.
+    void MoveTo(Point corner, const Box& visibleArea) noexcept;
+    void SetHeld(bool held) noexcept { held_ = held; }
+    bool Held() const noexcept { return held_; }
+    Box Area() const noexcept;
+
     float Opacity() const noexcept { return opacity_; }
-    // The card slides down into its place while it fades in.
-    float Shift() const noexcept { return (1.0f - opacity_) * -16.0f; }
+    // Distance from the default place. The card slides down a little while it fades in.
+    Point Offset() const noexcept { return {offset_.x, offset_.y - (1.0f - opacity_) * 16.0f}; }
+    float Glow() const noexcept { return glow_; }
     float Progress() const noexcept;  // 0..1, negative when the length is unknown.
 
     const BakedShape& Title() const noexcept { return title_; }
@@ -56,6 +63,9 @@ private:
     Track track_;
     bool enabled_ = true;
     ULONGLONG pausedAt_ = 0;
+    Point offset_;
+    bool held_ = false;
+    float glow_ = 0;
     float opacity_ = 0;
     std::array<float, kButtonCount> hover_{};
 };

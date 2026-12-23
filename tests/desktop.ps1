@@ -1,5 +1,5 @@
 # Starts the program on the real desktop and checks placement, automatic pause and clean shutdown.
-param([Parameter(Mandatory)] [string] $Executable)
+param([Parameter(Mandatory)] [string] $Executable, [Parameter(Mandatory)] [string] $Player)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -31,15 +31,32 @@ public static class Shell {
         mouse_event(4, 0, 0, 0, UIntPtr.Zero);
     }
 
+    // Drags like a hand does, in small steps.
+    public static void Drag(int x, int y, int dx, int dy) {
+        SetCursorPos(x, y);
+        System.Threading.Thread.Sleep(100);
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+        for (int i = 1; i <= 20; i++) {
+            SetCursorPos(x + dx * i / 20, y + dy * i / 20);
+            System.Threading.Thread.Sleep(20);
+        }
+        mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+    }
+
     public static string ClassOf(IntPtr window) {
         var name = new StringBuilder(128);
         GetClassName(window, name, name.Capacity);
         return name.ToString();
     }
 
-    public static IntPtr FindOnDesktop(string wanted) {
+    public static IntPtr FindOnDesktop(string wanted, int minimumWidth = 0) {
         IntPtr found = IntPtr.Zero;
-        Visitor match = (child, _) => { if (ClassOf(child) == wanted) found = child; return found == IntPtr.Zero; };
+        Visitor match = (child, _) => {
+            Rect rect;
+            GetWindowRect(child, out rect);
+            if (ClassOf(child) == wanted && IsWindowVisible(child) && rect.Right - rect.Left >= minimumWidth) found = child;
+            return found == IntPtr.Zero;
+        };
         EnumWindows((window, _) => {
             var name = ClassOf(window);
             if (name == "Progman" || name == "WorkerW") EnumChildWindows(window, match, IntPtr.Zero);
@@ -118,6 +135,35 @@ try {
     Start-Sleep -Seconds 2
     Write-Host "Foreground window: $([Shell]::Foreground())"
     $active = Measure-Cpu $process 10
+
+    # A song appears as a card. Its button reaches the player, and the card can be dragged to another place.
+    $log = Join-Path $env:TEMP 'player.txt'
+    $song = Start-Process -FilePath $Player -ArgumentList 'assets/company.png', '40' -PassThru -RedirectStandardOutput $log
+    Start-Sleep -Seconds 6
+    $card = [Shell]::FindOnDesktop('CostumeThemeHotspot', 100)
+    if ($card -eq [IntPtr]::Zero) { throw 'The music card is not shown' }
+    $before = New-Object Shell+Rect
+    [void][Shell]::GetWindowRect($card, [ref] $before)
+    $width = $before.Right - $before.Left
+    $height = $before.Bottom - $before.Top
+    [Shell]::Click([int]($before.Left + $width * 0.5), [int]($before.Top + $height * 0.867))
+    Start-Sleep -Seconds 3
+    if (-not (Select-String -Path $log -Pattern 'Pause was pressed' -Quiet)) { throw 'The card button is not working' }
+    Write-Host 'The music card button reaches the player'
+    [Shell]::Drag([int]($before.Left + $width * 0.7), [int]($before.Top + $height * 0.25), -150, 60)
+    Start-Sleep -Seconds 2
+    $after = New-Object Shell+Rect
+    [void][Shell]::GetWindowRect($card, [ref] $after)
+    $place = (Select-String -Path $settings -Pattern '^music_(left|top)=.*').Line -join ' '
+    Write-Host "The music card moved by $($after.Left - $before.Left), $($after.Top - $before.Top): $place"
+    if ([Math]::Abs($after.Left - $before.Left + 150) -gt 3 -or [Math]::Abs($after.Top - $before.Top - 60) -gt 3) {
+        throw 'The music card is not where it was dropped'
+    }
+    if ($place -match 'music_left=2196') { throw 'The place of the music card is not saved' }
+    $song.Kill()
+    Start-Sleep -Seconds 3
+    if ([Shell]::FindOnDesktop('CostumeThemeHotspot', 100) -ne [IntPtr]::Zero) { throw 'The music card is not hidden after the music' }
+    [Shell]::Click([int]($size.Width * 0.6), [int]($size.Height * 0.4))
 
     $cover = Start-Process powershell -WindowStyle Maximized -PassThru -ArgumentList '-NoProfile', '-Command', @'
 Add-Type -AssemblyName System.Windows.Forms

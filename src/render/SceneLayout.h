@@ -18,6 +18,7 @@ inline constexpr Box kTimeAreaAlone{2230, 110, 432, 158};
 inline constexpr Box kDayArea{2236, 212, 420, 34};
 inline constexpr Box kMonthArea{2236, 262, 420, 34};
 
+// Default place of the music card and of everything on it.
 inline constexpr Box kMusicCard{2196, 428, 500, 330};
 inline constexpr float kMusicCardCut = 34;
 inline constexpr Box kCoverArea{2228, 460, 106, 106};

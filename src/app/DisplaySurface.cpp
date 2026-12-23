@@ -17,19 +17,30 @@ constexpr float kShakeOffSeconds = 0.35f;
 
 }  // namespace
 
-DisplaySurface::DisplaySurface(const DisplayInfo& display, std::function<void()> iconButtonClicked)
+DisplaySurface::DisplaySurface(const DisplayInfo& display, Callbacks callbacks)
     : display_(display),
-      button_({std::move(iconButtonClicked), [this](bool hovered) {
+      callbacks_(std::move(callbacks)),
+      button_({callbacks_.iconButtonClicked,
+               [this](bool hovered) {
                    window_.Scene()->SetButtonHovered(hovered);
-                   if (activity_ != Activity::Idle) {
-                       return;
-                   }
-                   try {
-                       DrawStill();
-                   } catch (const HResultError&) {
-                       // Must not leave a window procedure. The next regular frame reports the lost device.
-                   }
-               }}) {}
+                   RedrawIfIdle();
+               },
+               nullptr, nullptr, nullptr}),
+      music_({nullptr, nullptr, [this](POINT position) { PressMusicCard(position); },
+              [this](POINT position) { DragMusicCard(position); },
+              [this](POINT position) { ReleaseMusicCard(position); }},
+             IDC_SIZEALL) {}
+
+void DisplaySurface::RedrawIfIdle() noexcept {
+    if (activity_ != Activity::Idle) {
+        return;
+    }
+    try {
+        DrawStill();
+    } catch (const HResultError&) {
+        // Must not leave a window procedure. The next regular frame reports the lost device.
+    }
+}
 
 bool DisplaySurface::StartOnDesktop(const DesktopHost& desktop, const Settings& settings, bool iconsVisible) {
     if (!window_.Create() || !desktop.AttachWallpaper(window_.Handle(), display_.bounds)) {
@@ -37,6 +48,7 @@ bool DisplaySurface::StartOnDesktop(const DesktopHost& desktop, const Settings& 
     }
     Begin(settings, iconsVisible, display_.taskbarHeight);
     PlaceButton(desktop, settings);
+    AttachMusicCard(desktop);
     return true;
 }
 
@@ -69,6 +81,73 @@ void DisplaySurface::PlaceButton(const DesktopHost& desktop, const Settings& set
     OffsetRect(&area, display_.bounds.left, display_.bounds.top);
     desktop.AttachOverlay(button_.Handle(), area);
     button_.MakeInvisible();
+}
+
+void DisplaySurface::AttachMusicCard(const DesktopHost& desktop) {
+    if (!music_.Create()) {
+        return;
+    }
+    desktop.AttachOverlay(music_.Handle(), display_.bounds);
+    music_.MakeInvisible();
+    music_.Place(display_.bounds, false);
+}
+
+// Keeps the mouse target of the music card where the card is drawn, and out of the way while there is none.
+void DisplaySurface::UpdateMusicTarget() {
+    if (!music_.Handle() || window_.Scene()->Music().Held()) {
+        return;
+    }
+    const auto& card = window_.Scene()->Music();
+    const bool enabled = card.Opacity() > 0.5f;
+    RECT area = window_.Scene()->ToPixels(card.Area());
+    OffsetRect(&area, display_.bounds.left, display_.bounds.top);
+    if (enabled != musicTargetEnabled_ || (enabled && !EqualRect(&area, &musicArea_))) {
+        musicTargetEnabled_ = enabled;
+        musicArea_ = area;
+        music_.Place(area, enabled);
+    }
+}
+
+Point DisplaySurface::ToArtwork(POINT position) const {
+    return window_.Scene()->ToArtwork({static_cast<float>(position.x - display_.bounds.left),
+                                       static_cast<float>(position.y - display_.bounds.top)});
+}
+
+void DisplaySurface::PressMusicCard(POINT position) {
+    auto& card = window_.Scene()->Music();
+    const Point at = ToArtwork(position);
+    pressedCommand_ = card.CommandAt(at);
+    if (!pressedCommand_) {
+        const Box area = card.Area();
+        grip_ = {at.x - area.left, at.y - area.top};
+        card.SetHeld(true);
+    }
+}
+
+void DisplaySurface::DragMusicCard(POINT position) {
+    if (!window_.Scene()->Music().Held()) {
+        return;
+    }
+    const Point at = ToArtwork(position);
+    window_.Scene()->MoveMusicCard({at.x - grip_.x, at.y - grip_.y});
+    RedrawIfIdle();
+}
+
+void DisplaySurface::ReleaseMusicCard(POINT position) {
+    auto& card = window_.Scene()->Music();
+    if (const auto command = std::exchange(pressedCommand_, std::nullopt)) {
+        // Letting go somewhere else cancels the click.
+        if (card.CommandAt(ToArtwork(position)) == command) {
+            callbacks_.mediaButtonClicked(*command);
+        }
+        return;
+    }
+    if (card.Held()) {
+        card.SetHeld(false);
+        const Box area = card.Area();
+        callbacks_.musicCardMoved({area.left, area.top});
+        RedrawIfIdle();
+    }
 }
 
 void DisplaySurface::ApplySettings(const DesktopHost& desktop, const Settings& settings) {
@@ -200,6 +279,7 @@ void DisplaySurface::Draw(float deltaSeconds, bool still, const SoundLevels& sou
     lastDraw_ = tick;
     SettleSnowOnWindows(input.sinceLastFrame);
     window_.RenderFrame(input, pacer_.SyncInterval());
+    UpdateMusicTarget();
 }
 
 }  // namespace costume

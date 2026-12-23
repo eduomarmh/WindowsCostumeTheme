@@ -1,5 +1,6 @@
 // Plays the part of a music player and checks that the media monitor sees its song and that the buttons reach it.
-//   media_probe <picture>
+//   media_probe <picture>             runs the checks
+//   media_probe <picture> <seconds>   only plays, for tests of the whole program
 
 #include "media/MediaMonitor.h"
 
@@ -10,6 +11,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 
@@ -65,6 +67,8 @@ int main(int argc, char** argv) {
     controls.ButtonPressed([&](const SystemMediaTransportControls& sender, const auto& event) {
         if (event.Button() == SystemMediaTransportControlsButton::Pause) {
             ++pauses;
+            std::puts("Pause was pressed");
+            std::fflush(stdout);
             sender.PlaybackStatus(MediaPlaybackStatus::Paused);
         } else if (event.Button() == SystemMediaTransportControlsButton::Next) {
             ++skips;
@@ -83,6 +87,11 @@ int main(int argc, char** argv) {
     timeline.Position(50s);
     controls.UpdateTimelineProperties(timeline);
     controls.PlaybackStatus(MediaPlaybackStatus::Playing);
+
+    if (argc > 2) {
+        std::this_thread::sleep_for(std::chrono::seconds(std::atoi(argv[2])));
+        return 0;
+    }
 
     std::atomic<int> changes = 0;
     costume::MediaMonitor monitor([&changes] { ++changes; });

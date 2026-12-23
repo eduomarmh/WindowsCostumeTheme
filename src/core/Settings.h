@@ -28,6 +28,11 @@ inline constexpr std::array<Rgb, 6> kAccents{{
 inline constexpr std::array<int, 3> kFrameRates{30, 60, 120};
 inline constexpr std::size_t kMaxNameLength = 24;
 
+// Upper left corner of the music card in units of the artwork. Below the clock by default.
+inline constexpr int kDefaultMusicLeft = 2196;
+inline constexpr int kDefaultMusicTop = 428;
+inline constexpr int kMusicPositionLimit = 8000;
+
 struct Settings {
     Language language = Language::English;
     bool wallpaperEnabled = true;
@@ -49,6 +54,8 @@ struct Settings {
     bool pointerParallax = true;
     bool soundReactive = true;
     bool showMusic = true;
+    int musicLeft = kDefaultMusicLeft;
+    int musicTop = kDefaultMusicTop;
     bool winter = false;
     int snowfall = 60;
     bool showIconButton = true;

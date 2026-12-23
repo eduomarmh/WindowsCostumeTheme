@@ -52,8 +52,11 @@ public:
     void UpdateClock(const SYSTEMTIME& now);
 
     void SetTrack(const Track& track) { music_.SetTrack(track); }
-    // The button of the music card that was clicked in the last frame.
-    std::optional<MediaCommand> TakeMediaCommand() noexcept { return std::exchange(mediaCommand_, std::nullopt); }
+    MusicCard& Music() noexcept { return music_; }
+    void MoveMusicCard(Point corner) noexcept { music_.MoveTo(corner, VisibleArea()); }
+
+    // Converts pixels of the output to artwork units.
+    Point ToArtwork(Point pixels) const noexcept;
 
     void SetWindowSnow(const std::vector<WindowSnow>& snow);
     bool Winter() const noexcept { return settings_.winter; }
@@ -77,6 +80,7 @@ private:
         float amount = 1;
         float seed = 0;
         SnowField* field = nullptr;  // Icicles have none.
+        bool onCard = false;         // Drawn with the music card, above everything else.
 
         float Height(float x) const noexcept;
     };
@@ -115,7 +119,7 @@ private:
     void ReactToInput(const FrameInput& input, float seconds);
     void CollectLedges();
     void BrushSnow(const FrameInput& input, float seconds);
-    Point ToArtwork(Point pixels) const noexcept;
+    Box VisibleArea() const noexcept;
     float SnowShare() const noexcept;
     void DrawSnowCap(const BakedShape& shape, float strokeWidth, float height, float reveal);
     void DrawQuad(ID3D11PixelShader* shader, ID3D11BlendState* blend, const Box& rect, float range, const Neon& look,
@@ -135,7 +139,6 @@ private:
     ShapeBaker baker_;
     TextOutliner text_;
     MusicCard music_;
-    std::optional<MediaCommand> mediaCommand_;
 
     ComPtr<ID3D11VertexShader> sceneVertex_, particleVertex_, overlayVertex_;
     ComPtr<ID3D11VertexShader> flakeVertex_, driftVertex_, icicleVertex_, poolVertex_;

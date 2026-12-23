@@ -192,6 +192,12 @@ std::vector<Row> SettingsWindow::BuildRows() {
                 {Str::ParallaxLabel, Str::ParallaxHint, Bind(&Settings::pointerParallax)},
                 {Str::SoundLabel, Str::SoundHint, Bind(&Settings::soundReactive)},
                 {Str::MusicLabel, Str::MusicHint, Bind(&Settings::showMusic)},
+                {Str::MusicPlaceLabel, Str::MusicPlaceHint, Button{Str::ResetButton, [this] {
+                     Modify([](Settings& s) {
+                         s.musicLeft = kDefaultMusicLeft;
+                         s.musicTop = kDefaultMusicTop;
+                     });
+                 }}},
                 {Str::WinterLabel, Str::WinterHint, Bind(&Settings::winter)},
                 {Str::SnowfallLabel, Str::SnowfallHint, Bind(&Settings::snowfall)},
             };

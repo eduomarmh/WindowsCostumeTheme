@@ -94,6 +94,7 @@ void CrystalEdgesRunFromLeftToRight() {
         }
     }
     CHECK(crystal::Contains(crystal::kCore));
+    CHECK(layout::kMusicCard.left == kDefaultMusicLeft && layout::kMusicCard.top == kDefaultMusicTop);
     CHECK(!crystal::Contains({layout::kClockPanel.left, layout::kClockPanel.top}));
 }
 
@@ -123,6 +124,8 @@ void SettingsSurviveRoundTrip() {
     original.accent = 3;
     original.frameRate = 30;
     original.winter = true;
+    original.musicLeft = -120;
+    original.musicTop = 77;
     original.snowfall = 35;
     original.pausePolicy = PausePolicy::WhenCovered;
     original.showSeconds = true;

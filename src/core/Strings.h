@@ -56,6 +56,8 @@ enum class Str {
     SoundHint,
     MusicLabel,
     MusicHint,
+    MusicPlaceLabel,
+    MusicPlaceHint,
     WinterLabel,
     WinterHint,
     SnowfallLabel,

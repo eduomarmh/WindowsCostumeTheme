@@ -20,6 +20,7 @@ constexpr int kMaxFlakes = 900;
 constexpr int kMaxNearFlakes = 22;
 constexpr float kSnowPileSeconds = 150.0f;
 constexpr float kMusicSnowSeconds = 90.0f;
+constexpr float kShakeOffSeconds = 0.35f;
 constexpr float kSnowMeltSeconds = 1.6f;
 constexpr float kBrushRadius = 34.0f;
 constexpr float kLetterBrushRadius = 64.0f;
@@ -172,6 +173,7 @@ SceneRenderer::SceneRenderer(const GraphicsDevice& graphics, UINT width, UINT he
     BakeTraces();
     BakeName();
     BakeButton();
+    MoveMusicCard({static_cast<float>(settings.musicLeft), static_cast<float>(settings.musicTop)});
 }
 
 void SceneRenderer::CreatePipeline() {
@@ -266,6 +268,9 @@ void SceneRenderer::BakeButton() {
 void SceneRenderer::ApplySettings(const Settings& settings) {
     const Settings previous = std::exchange(settings_, settings);
     music_.SetEnabled(settings.showMusic);
+    if (previous.musicLeft != settings.musicLeft || previous.musicTop != settings.musicTop) {
+        MoveMusicCard({static_cast<float>(settings.musicLeft), static_cast<float>(settings.musicTop)});
+    }
     if (previous.displayName != settings.displayName || previous.showName != settings.showName) {
         BakeName();
     }
@@ -361,10 +366,9 @@ void SceneRenderer::ReactToInput(const FrameInput& input, float seconds) {
 
     music_.Advance(seconds, !input.still, input.pointerOnDesktop ? std::optional(pointer_) : std::nullopt);
     const float settled = input.sinceLastFrame / kMusicSnowSeconds;
-    musicSnowAmount_ = music_.Opacity() > 0.0f ? std::min(musicSnowAmount_ + settled, 1.0f) : 0.0f;
-    if (input.clicked) {
-        mediaCommand_ = music_.CommandAt(pointer_);
-    }
+    // Carrying the card around shakes the snow off.
+    musicSnowAmount_ += music_.Held() ? -seconds / kShakeOffSeconds : settled;
+    musicSnowAmount_ = music_.Opacity() > 0.0f ? std::clamp(musicSnowAmount_, 0.0f, 1.0f) : 0.0f;
 
     const bool touching = settings_.pointerParallax && input.pointerOnDesktop;
     touch_ += ((touching ? 1.0f : 0.0f) - touch_) * (1.0f - std::exp(-seconds * 6.0f));
@@ -372,7 +376,7 @@ void SceneRenderer::ReactToInput(const FrameInput& input, float seconds) {
         click.age += seconds;
     }
     sparks_.Advance(seconds);
-    if (touching && input.clicked && crystal::Contains(pointer_)) {
+    if (touching && input.clicked && crystal::Contains(pointer_) && !(music_.Opacity() > 0.0f && music_.Area().Contains(pointer_))) {
         constexpr int kSparksPerClick = 22;
         clicks_[nextClick_] = {pointer_, 0.0f, 1.0f};
         nextClick_ = (nextClick_ + 1) % clicks_.size();
@@ -472,6 +476,12 @@ Point SceneRenderer::ToArtwork(Point pixels) const noexcept {
     return {(pixels.x - placement_.offset.x) / placement_.scale, (pixels.y - placement_.offset.y) / placement_.scale};
 }
 
+Box SceneRenderer::VisibleArea() const noexcept {
+    const Point corner = ToArtwork({0, 0});
+    const Point opposite = ToArtwork({static_cast<float>(width_), static_cast<float>(height_ - taskbarHeight_)});
+    return {corner.x, corner.y, opposite.x - corner.x, opposite.y - corner.y};
+}
+
 float SceneRenderer::SnowShare() const noexcept {
     return snowCover_ * std::min(0.4f + Percent(settings_.snowfall), 1.0f);
 }
@@ -493,7 +503,7 @@ void SceneRenderer::CollectLedges() {
     }
     const auto add = [this](std::span<const Point> points, float depth, SnowField* field, float amount = 1.0f,
                             float seed = 0.0f) {
-        SnowLedge ledge{{}, points.size(), depth, amount, seed, field};
+        SnowLedge ledge{{}, points.size(), depth, amount, seed, field, false};
         std::copy(points.begin(), points.end(), ledge.points.begin());
         ledges_.push_back(ledge);
     };
@@ -515,13 +525,6 @@ void SceneRenderer::CollectLedges() {
         add(PanelBottom(layout::kClockPanel, layout::kClockPanelCut), 30.0f, nullptr);
         add(PanelTop(layout::kClockPanel, layout::kClockPanelCut), 19.0f, &clockSnow_);
     }
-    if (music_.Opacity() > 0.0f) {
-        const Box& card = layout::kMusicCard;
-        const Box place{card.left, card.top + music_.Shift(), card.width, card.height};
-        const float amount = musicSnowAmount_ * music_.Opacity();
-        add(PanelBottom(place, layout::kMusicCardCut), 30.0f, nullptr, amount);
-        add(PanelTop(place, layout::kMusicCardCut), 19.0f, &musicSnow_, amount, 7.0f);
-    }
     if (settings_.showIconButton) {
         add(PanelTop(layout::kIconButton, layout::kIconButtonCut), 10.0f, &buttonSnow_);
     }
@@ -535,6 +538,18 @@ void SceneRenderer::CollectLedges() {
     }
     for (auto& [snow, field] : windowPiles_) {
         add(flat(snow.left, snow.right, snow.top), 34.0f, &field, snow.amount, static_cast<float>(snow.id % 97));
+    }
+    if (music_.Opacity() > 0.0f) {
+        const Point offset = music_.Offset();
+        const Box& home = layout::kMusicCard;
+        const Box card{home.left + offset.x, home.top + offset.y, home.width, home.height};
+        const float amount = musicSnowAmount_ * music_.Opacity();
+        const auto first = ledges_.size();
+        add(PanelBottom(card, layout::kMusicCardCut), 30.0f, nullptr, amount);
+        add(PanelTop(card, layout::kMusicCardCut), 19.0f, &musicSnow_, amount, 7.0f);
+        for (auto i = first; i < ledges_.size(); ++i) {
+            ledges_[i].onCard = true;
+        }
     }
 }
 
@@ -678,9 +693,10 @@ void SceneRenderer::DrawMusicCard() {
     if (visible <= 0.0f) {
         return;
     }
-    const float shift = music_.Shift();
-    const auto moved = [shift](Box box) {
-        box.top += shift;
+    const Point offset = music_.Offset();
+    const auto moved = [offset](Box box) {
+        box.left += offset.x;
+        box.top += offset.y;
         return box;
     };
     const auto draw = [&](const BakedShape& shape, Neon look) {
@@ -691,7 +707,7 @@ void SceneRenderer::DrawMusicCard() {
         }
     };
 
-    DrawPanel(moved(layout::kMusicCard), layout::kMusicCardCut, 0.86f, 0.0f, visible);
+    DrawPanel(moved(layout::kMusicCard), layout::kMusicCardCut, 0.86f, music_.Glow(), visible);
     DrawQuad(coverPixel_.Get(), premultiplied_.Get(), moved(layout::kCoverArea), 0.0f, {11.0f, 0.0f, 0.0f, visible},
              music_.Cover());
     if (!music_.Cover()) {
@@ -757,8 +773,6 @@ void SceneRenderer::Render(ID3D11RenderTargetView* target, const FrameInput& inp
         DrawNeon(month_, {0.0f, 4.0f, 0.18f, 0.70f});
     }
 
-    DrawMusicCard();
-
     // Joined Arabic letters overlap, so they are filled instead of drawn as open tubes.
     Neon nameLook = ContainsArabic(settings_.displayName) ? Neon{1.6f, 11.0f, 0.8f, 0.9f} : Neon{4.6f, 11.0f, 1.0f, 0.0f};
     nameLook.reveal = std::min(nameAge_ / kNameRevealSeconds, 1.0f);
@@ -775,7 +789,18 @@ void SceneRenderer::Render(ID3D11RenderTargetView* target, const FrameInput& inp
     }
     drawSnow([this] {
         for (const auto& ledge : ledges_) {
-            DrawDrifts(ledge);
+            if (!ledge.onCard) {
+                DrawDrifts(ledge);
+            }
+        }
+    });
+    // The card can be placed anywhere, so it is drawn above the rest.
+    DrawMusicCard();
+    drawSnow([this] {
+        for (const auto& ledge : ledges_) {
+            if (ledge.onCard) {
+                DrawDrifts(ledge);
+            }
         }
         DrawPool(clumps_, flakePixel_.Get(), premultiplied_.Get());
         DrawPool(sparks_, sparkPixel_.Get(), additive_.Get());

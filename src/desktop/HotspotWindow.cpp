@@ -16,7 +16,6 @@ bool HotspotWindow::Create() {
     windowClass.cbSize = sizeof(windowClass);
     windowClass.lpfnWndProc = WindowProc;
     windowClass.hInstance = instance;
-    windowClass.hCursor = LoadCursorW(nullptr, IDC_HAND);
     windowClass.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
     windowClass.lpszClassName = kClassName;
     RegisterClassExW(&windowClass);
@@ -28,6 +27,13 @@ bool HotspotWindow::Create() {
 
 bool HotspotWindow::MakeInvisible() const noexcept {
     return SetLayeredWindowAttributes(window_, 0, kHitTestAlpha, LWA_ALPHA) != 0;
+}
+
+void HotspotWindow::Place(const RECT& screenRect, bool enabled) const noexcept {
+    RECT local = screenRect;
+    MapWindowPoints(HWND_DESKTOP, GetParent(window_), reinterpret_cast<POINT*>(&local), 2);
+    SetWindowPos(window_, nullptr, local.left, local.top, local.right - local.left, local.bottom - local.top,
+                 SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER | (enabled ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
 }
 
 void HotspotWindow::Destroy() noexcept {
@@ -42,7 +48,22 @@ void HotspotWindow::Destroy() noexcept {
 void HotspotWindow::SetHovered(bool hovered) {
     if (hovered_ != hovered) {
         hovered_ = hovered;
-        callbacks_.hoverChanged(hovered);
+        if (callbacks_.hoverChanged) {
+            callbacks_.hoverChanged(hovered);
+        }
+    }
+}
+
+void HotspotWindow::Release(POINT position) {
+    if (!pressed_) {
+        return;
+    }
+    pressed_ = false;
+    if (GetCapture() == window_) {
+        ReleaseCapture();
+    }
+    if (callbacks_.released) {
+        callbacks_.released(position);
     }
 }
 
@@ -61,28 +82,54 @@ LRESULT CALLBACK HotspotWindow::WindowProc(HWND window, UINT message, WPARAM wPa
 }
 
 LRESULT HotspotWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
+    const auto position = [this, lParam] {
+        POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+        ClientToScreen(window_, &point);
+        return point;
+    };
     switch (message) {
         case WM_MOUSEACTIVATE:
             return MA_NOACTIVATE;
+        case WM_SETCURSOR:
+            SetCursor(cursor_);
+            return TRUE;
         case WM_MOUSEMOVE: {
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window_, 0};
             TrackMouseEvent(&track);
             SetHovered(true);
+            if (pressed_ && callbacks_.dragged) {
+                callbacks_.dragged(position());
+            }
             return 0;
         }
         case WM_MOUSELEAVE:
-            pressed_ = false;
+            // While something is dragged, the mouse may leave the window without letting go.
+            if (GetCapture() != window_) {
+                pressed_ = false;
+            }
             SetHovered(false);
             return 0;
         case WM_LBUTTONDOWN:
             pressed_ = true;
+            if (callbacks_.pressed) {
+                SetCapture(window_);
+                callbacks_.pressed(position());
+            }
             return 0;
-        case WM_LBUTTONUP:
-            if (pressed_) {
-                pressed_ = false;
+        case WM_LBUTTONUP: {
+            const bool complete = pressed_;
+            Release(position());
+            if (complete && callbacks_.clicked) {
                 callbacks_.clicked();
             }
             return 0;
+        }
+        case WM_CAPTURECHANGED: {
+            POINT cursor{};
+            GetCursorPos(&cursor);
+            Release(cursor);
+            return 0;
+        }
         default:
             return DefWindowProcW(window_, message, wParam, lParam);
     }
