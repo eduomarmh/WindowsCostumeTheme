@@ -143,6 +143,8 @@ void DisplaySurface::ReleaseMusicCard(POINT position) {
         return;
     }
     if (card.Held()) {
+        // The last movement may be reported by the release alone.
+        DragMusicCard(position);
         card.SetHeld(false);
         const Box area = card.Area();
         callbacks_.musicCardMoved({area.left, area.top});
