@@ -39,11 +39,16 @@ bool WallpaperWindow::Create() {
     return window_ && SetLayeredWindowAttributes(window_, 0, 255, LWA_ALPHA);
 }
 
-void WallpaperWindow::Destroy() noexcept {
+void WallpaperWindow::ReleaseGraphics() noexcept {
+    frameReady_.reset();
     target_.Reset();
     swapChain_.Reset();
     scene_.reset();
     graphics_.reset();
+}
+
+void WallpaperWindow::Destroy() noexcept {
+    ReleaseGraphics();
     if (window_) {
         // Fails silently when Explorer already took the window down with its own desktop.
         DestroyWindow(window_);
@@ -52,10 +57,7 @@ void WallpaperWindow::Destroy() noexcept {
 }
 
 void WallpaperWindow::StartRendering(const Settings& settings) {
-    target_.Reset();
-    swapChain_.Reset();
-    scene_.reset();
-    graphics_.reset();
+    ReleaseGraphics();
 
     RECT client{};
     GetClientRect(window_, &client);
@@ -66,18 +68,23 @@ void WallpaperWindow::StartRendering(const Settings& settings) {
     scene_ = std::make_unique<SceneRenderer>(*graphics_, width, height, settings);
     swapChain_ = graphics_->CreateSwapChain(window_, width, height);
 
+    ComPtr<IDXGISwapChain2> paced;
+    if (SUCCEEDED(swapChain_.As(&paced)) && SUCCEEDED(paced->SetMaximumFrameLatency(1))) {
+        frameReady_.reset(paced->GetFrameLatencyWaitableObject());
+    }
+
     ComPtr<ID3D11Texture2D> buffer;
     ThrowIfFailed(swapChain_->GetBuffer(0, IID_PPV_ARGS(&buffer)), "GetBuffer");
     ThrowIfFailed(graphics_->Device()->CreateRenderTargetView(buffer.Get(), nullptr, &target_),
                   "CreateRenderTargetView");
 }
 
-bool WallpaperWindow::RenderFrame(const FrameInput& input) {
+bool WallpaperWindow::RenderFrame(const FrameInput& input, UINT syncInterval) {
     if (!scene_) {
         return false;
     }
     scene_->Render(target_.Get(), input);
-    const HRESULT result = swapChain_->Present(0, 0);
+    const HRESULT result = swapChain_->Present(syncInterval, 0);
     return result != DXGI_ERROR_DEVICE_REMOVED && result != DXGI_ERROR_DEVICE_RESET;
 }
 

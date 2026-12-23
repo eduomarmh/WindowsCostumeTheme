@@ -23,7 +23,10 @@ public:
     void StartRendering(const Settings& settings);
 
     // Returns false when the graphics device is gone and StartRendering has to be called again.
-    bool RenderFrame(const FrameInput& input);
+    bool RenderFrame(const FrameInput& input, UINT syncInterval);
+
+    // Signaled when the display is ready for another frame. Null when the system does not support it.
+    HANDLE FrameReady() const noexcept { return frameReady_.get(); }
 
     void TrimMemory() const;
 
@@ -32,11 +35,14 @@ public:
     SceneRenderer* Scene() const noexcept { return scene_.get(); }
 
 private:
+    void ReleaseGraphics() noexcept;
+
     HWND window_ = nullptr;
     std::unique_ptr<GraphicsDevice> graphics_;
     std::unique_ptr<SceneRenderer> scene_;
     ComPtr<IDXGISwapChain1> swapChain_;
     ComPtr<ID3D11RenderTargetView> target_;
+    UniqueHandle frameReady_;
 };
 
 }  // namespace costume

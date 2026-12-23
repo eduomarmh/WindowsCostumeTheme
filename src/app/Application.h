@@ -1,6 +1,6 @@
 #pragma once
 
-#include "app/FrameTimer.h"
+#include "app/Timing.h"
 #include "app/WallpaperWindow.h"
 #include "core/Settings.h"
 #include "desktop/ActivityMonitor.h"
@@ -53,7 +53,9 @@ private:
     void HandleGraphicsFailure(const char* operation);
 
     void UpdateActivity();
-    void OnTimer();
+    void ConfigurePacer();
+    void OnClock();
+    void OnFrameDue();
     void DrawFrame(float deltaSeconds);
     void ScheduleClock();
 
@@ -72,7 +74,8 @@ private:
     DesktopIcons icons_;
     WallpaperWindow wallpaper_;
     HotspotWindow hotspot_;
-    FrameTimer timer_;
+    ClockTimer clock_;
+    FramePacer pacer_;
     std::unique_ptr<ActivityMonitor> monitor_;
     std::unique_ptr<TrayIcon> tray_;
     std::unique_ptr<ui::SettingsWindow> settingsWindow_;

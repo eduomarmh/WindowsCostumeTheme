@@ -14,7 +14,7 @@ Varyings VsMain(uint id : SV_VertexID, uint instance : SV_InstanceID)
     float a = Hash(seed);
     float b = Hash(seed + 311.7);
     float c = Hash(seed + 742.1);
-    float life = frac(time * lerp(0.025, 0.07, b) + c);
+    float life = frac(Cycle(lerp(0.025, 0.07, b)) + c);
 
     float2 center;
     if (instance % 3 == 0)
@@ -38,7 +38,7 @@ Varyings VsMain(uint id : SV_VertexID, uint instance : SV_InstanceID)
     Varyings o;
     o.position = ArtToClip(center + corner * radius);
     o.local = corner;
-    float twinkle = 0.65 + 0.35 * sin(time * lerp(1.5, 4.0, a) + seed);
+    float twinkle = 0.65 + 0.35 * sin(6.2832 * Cycle(lerp(0.24, 0.64, a)) + seed);
     o.light = sin(life * 3.1416) * twinkle * lerp(0.35, 0.9, b) * particleGain;
     return o;
 }

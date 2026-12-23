@@ -61,7 +61,7 @@ constexpr std::array<Entry, static_cast<std::size_t>(Str::Count)> kTable{{
     {L"On desktop", L"سطح المكتب فقط"},
     {L"Until covered", L"حتى تغطى"},
     {L"Frames per second", L"الإطارات في الثانية"},
-    {L"30 is smooth and light", L"القيمة 30 سلسة وخفيفة"},
+    {L"60 is smooth, 30 saves power", L"القيمة 60 سلسة والقيمة 30 أوفر للطاقة"},
     {L"Pause on battery", L"الإيقاف على البطارية"},
     {L"Keeps the clock, stops the motion", L"تبقى الساعة وتتوقف الحركة"},
     {L"Default settings", L"الإعدادات الافتراضية"},

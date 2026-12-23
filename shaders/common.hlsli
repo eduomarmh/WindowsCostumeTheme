@@ -12,7 +12,10 @@ cbuffer Frame : register(b0)
 };
 
 static const float2 kCore = float2(1010.0, 800.0);
-static const float  kBeatPeriod = 5.2;
+
+// The time wraps after 4000 pi seconds. Angular speeds with at most three decimals complete a whole number of
+// turns until then, and Cycle rounds repeating motion the same way, so the wrap can never be seen.
+static const float  kTimeWrap = 12566.3706;
 
 float4 ArtToClip(float2 p)
 {
@@ -29,11 +32,16 @@ float Hash2(float2 p)
     return frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453);
 }
 
-// Ring of energy that leaves the crystal core once per beat.
+float Cycle(float perSecond)
+{
+    return frac(time * (round(perSecond * kTimeWrap) / kTimeWrap));
+}
+
+// Ring of energy that leaves the crystal core. It starts and ends out of sight, so every beat fades in.
 float Beat(float2 p)
 {
     float r = length(p - kCore) / 1000.0;
-    float d = (frac(time / kBeatPeriod) * 2.6 - r) * 3.6;
+    float d = (Cycle(0.15) * 3.6 - 0.8 - r) * 3.6;
     return exp(-d * d) * saturate(1.25 - r * 0.55);
 }
 

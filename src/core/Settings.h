@@ -25,7 +25,7 @@ inline constexpr std::array<Rgb, 6> kAccents{{
     {0.24f, 1.00f, 0.46f},
 }};
 
-inline constexpr std::array<int, 3> kFrameRates{24, 30, 60};
+inline constexpr std::array<int, 3> kFrameRates{30, 60, 120};
 inline constexpr std::size_t kMaxNameLength = 24;
 
 struct Settings {
@@ -48,7 +48,7 @@ struct Settings {
     bool pointerParallax = true;
     bool showIconButton = true;
 
-    int frameRate = 30;
+    int frameRate = 60;
     PausePolicy pausePolicy = PausePolicy::DesktopOnly;
     bool pauseOnBattery = false;
 

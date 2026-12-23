@@ -51,7 +51,7 @@ configure_file(src/version.h.in ${CMAKE_BINARY_DIR}/generated/version.h @ONLY)
 add_executable(WindowsCostumeTheme WIN32
     src/app/main.cpp
     src/app/Application.cpp
-    src/app/FrameTimer.cpp
+    src/app/Timing.cpp
     src/app/WallpaperWindow.cpp
     src/desktop/ActivityMonitor.cpp
     src/desktop/Autostart.cpp

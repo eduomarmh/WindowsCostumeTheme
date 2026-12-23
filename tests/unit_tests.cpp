@@ -27,7 +27,7 @@ void SettingsSurviveRoundTrip() {
     original.language = Language::Arabic;
     original.displayName = L"\u0639\u0645\u0631 = Omar";
     original.accent = 3;
-    original.frameRate = 60;
+    original.frameRate = 30;
     original.pausePolicy = PausePolicy::WhenCovered;
     original.showSeconds = true;
     CHECK(ParseSettings(SerializeSettings(original)) == original);

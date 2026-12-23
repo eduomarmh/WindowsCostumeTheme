@@ -13,12 +13,12 @@ namespace {
 
 constexpr int kMaxParticles = 260;
 constexpr float kNameRevealSeconds = 2.4f;
-constexpr float kSweepPeriod = 7.0f;
 constexpr float kSweepSpeed = 620.0f;
 constexpr float kMaxDelta = 0.1f;
 
-// Shader noise loses precision with large inputs, so the clock wraps after several hours of animation.
-constexpr double kTimeWrap = 4 * 3600.0;
+// 4000 pi. Every speed in the shaders completes whole turns within this time, see common.hlsli.
+constexpr double kTimeWrap = 12566.370614359172;
+constexpr double kSweepPeriod = kTimeWrap / 1795;  // About seven seconds.
 
 struct FrameConstants {
     float artToClip[4];
@@ -51,10 +51,9 @@ VectorShape ConductorPaths() {
 
 VectorShape NameFramePath() {
     VectorShape shape;
-    shape.units = PathUnits::Distance;
-    shape.AddPolyline({{1561, 1340}, {1561, 1196}, {1628, 1129}, {2305, 1129}, {2336, 1113}, {2624, 1113},
-                       {2660, 1148}, {2660, 1290}, {2572, 1366}});
-    shape.AddPolyline({{1984, 1378}, {1592, 1378}, {1561, 1346}, {1561, 1238}});
+    shape.AddPolyline({{1561, 1346}, {1561, 1196}, {1628, 1129}, {2305, 1129}, {2336, 1113}, {2624, 1113},
+                       {2660, 1148}, {2660, 1290}, {2572, 1378}, {1592, 1378}},
+                      true);
     return shape;
 }
 
@@ -124,6 +123,7 @@ void SceneRenderer::CreatePipeline() {
     overlayVertex_ = compiler_.Vertex(IDR_SHADER_OVERLAY, "VsMain");
     neonPixel_ = compiler_.Pixel(IDR_SHADER_OVERLAY, "PsNeon");
     tracePixel_ = compiler_.Pixel(IDR_SHADER_OVERLAY, "PsTrace");
+    orbitPixel_ = compiler_.Pixel(IDR_SHADER_OVERLAY, "PsOrbit");
     panelPixel_ = compiler_.Pixel(IDR_SHADER_OVERLAY, "PsPanel");
 
     frameConstants_ = CreateConstantBuffer<FrameConstants>(device_);
@@ -349,9 +349,8 @@ void SceneRenderer::Render(ID3D11RenderTargetView* target, const FrameInput& inp
     context_->PSSetSamplers(0, 1, sampler_.GetAddressOf());
 
     DrawBackground();
-    for (const auto* trace : {&traces_, &frameTrace_}) {
-        DrawQuad(tracePixel_.Get(), additive_.Get(), trace->rect, trace->range, {}, trace->texture.Get());
-    }
+    DrawQuad(tracePixel_.Get(), additive_.Get(), traces_.rect, traces_.range, {}, traces_.texture.Get());
+    DrawQuad(orbitPixel_.Get(), additive_.Get(), frameTrace_.rect, frameTrace_.range, {}, frameTrace_.texture.Get());
     DrawParticles();
 
     if (settings_.showClock) {
@@ -364,7 +363,7 @@ void SceneRenderer::Render(ID3D11RenderTargetView* target, const FrameInput& inp
     // Joined Arabic letters overlap, so they are filled instead of drawn as open tubes.
     Neon nameLook = ContainsArabic(settings_.displayName) ? Neon{1.6f, 11.0f, 0.8f, 0.9f} : Neon{4.6f, 11.0f, 1.0f, 0.0f};
     nameLook.reveal = std::min(nameAge_ / kNameRevealSeconds, 1.0f);
-    nameLook.sweep = layout::kNameArea.left - 200 + std::fmod(static_cast<float>(elapsed_), kSweepPeriod) * kSweepSpeed;
+    nameLook.sweep = layout::kNameArea.left - 200 + static_cast<float>(std::fmod(elapsed_, kSweepPeriod)) * kSweepSpeed;
     DrawNeon(name_, nameLook);
 
     if (settings_.showIconButton) {

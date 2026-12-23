@@ -72,7 +72,7 @@ private:
     TextOutliner text_;
 
     ComPtr<ID3D11VertexShader> sceneVertex_, particleVertex_, overlayVertex_;
-    ComPtr<ID3D11PixelShader> scenePixel_, particlePixel_, neonPixel_, tracePixel_, panelPixel_;
+    ComPtr<ID3D11PixelShader> scenePixel_, particlePixel_, neonPixel_, tracePixel_, orbitPixel_, panelPixel_;
     ComPtr<ID3D11Buffer> frameConstants_, quadConstants_;
     ComPtr<ID3D11BlendState> additive_, premultiplied_;
     ComPtr<ID3D11SamplerState> sampler_;

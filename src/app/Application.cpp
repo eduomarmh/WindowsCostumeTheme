@@ -6,6 +6,7 @@
 
 #include <shellapi.h>
 
+#include <array>
 #include <utility>
 
 namespace costume {
@@ -21,6 +22,9 @@ constexpr UINT_PTR kCoverTimer = 3;
 constexpr UINT kRetryDelayMs = 1500;
 constexpr UINT kSaveDelayMs = 400;
 constexpr UINT kCoverCheckMs = 1000;
+
+// Longer than any frame, so it only matters when the display stops reporting.
+constexpr DWORD kFrameReadyTimeoutMs = 250;
 
 constexpr int kMaxGraphicsFailures = 5;
 
@@ -122,10 +126,15 @@ void Application::CreateController() {
 }
 
 int Application::Run() {
-    const HANDLE timer = timer_.Handle();
     MSG message{};
     while (!quitting_) {
-        const DWORD wake = MsgWaitForMultipleObjectsEx(1, &timer, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        // While animating, the display itself sets the pace. Otherwise the thread sleeps until something happens.
+        const bool running = activity_ == Activity::Running;
+        const std::array<HANDLE, 2> handles{clock_.Handle(), wallpaper_.FrameReady()};
+        const DWORD count = running && handles[1] ? 2 : 1;
+        const DWORD timeout = !running ? INFINITE : handles[1] ? kFrameReadyTimeoutMs : pacer_.FrameMilliseconds();
+        const DWORD wake = MsgWaitForMultipleObjectsEx(count, handles.data(), timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
             if (message.message == WM_QUIT) {
                 return static_cast<int>(message.wParam);
@@ -137,10 +146,19 @@ int Application::Run() {
             DispatchMessageW(&message);
         }
         if (wake == WAIT_OBJECT_0) {
-            OnTimer();
+            OnClock();
+        } else if (wake == WAIT_TIMEOUT || (count == 2 && wake == WAIT_OBJECT_0 + 1)) {
+            OnFrameDue();
         }
     }
     return 0;
+}
+
+void Application::ConfigurePacer() {
+    DEVMODEW mode{};
+    mode.dmSize = sizeof(mode);
+    EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode);
+    pacer_.Configure(static_cast<int>(mode.dmDisplayFrequency), settings_.frameRate);
 }
 
 void Application::StartWallpaper() {
@@ -156,7 +174,7 @@ void Application::StartWallpaper() {
     }
     wallpaper_.Scene()->SetIconsVisible(icons_.Visible());
     PlaceHotspot();
-    timer_.SetFrameRate(settings_.frameRate);
+    ConfigurePacer();
 
     // The first frame is drawn immediately, so the desktop never shows an empty surface.
     DrawFrame(0);
@@ -167,7 +185,7 @@ void Application::StartWallpaper() {
 void Application::StopWallpaper() {
     KillTimer(controller_, kRetryTimer);
     KillTimer(controller_, kCoverTimer);
-    timer_.Stop();
+    clock_.Stop();
     hotspot_.Destroy();
     wallpaper_.Destroy();
     activity_ = Activity::Suspended;
@@ -198,7 +216,7 @@ void Application::PlaceHotspot() {
 }
 
 void Application::RetryLater() {
-    timer_.Stop();
+    clock_.Stop();
     SetTimer(controller_, kRetryTimer, kRetryDelayMs, nullptr);
 }
 
@@ -240,14 +258,15 @@ void Application::UpdateActivity() {
 
     switch (next) {
         case Activity::Running:
-            timer_.Start();
+            clock_.Stop();
+            pacer_.Restart();
             break;
         case Activity::Idle:
             DrawFrame(0);
             ScheduleClock();
             break;
         case Activity::Suspended:
-            timer_.Stop();
+            clock_.Stop();
             break;
     }
     if (previous == Activity::Running) {
@@ -255,19 +274,18 @@ void Application::UpdateActivity() {
     }
 }
 
-void Application::OnTimer() {
+void Application::OnClock() {
     if (activity_ == Activity::Idle) {
         DrawFrame(0);
         ScheduleClock();
-        return;
     }
+}
+
+void Application::OnFrameDue() {
     if (activity_ != Activity::Running) {
         return;
     }
-    DrawFrame(timer_.Elapsed());
-    if (activity_ == Activity::Running) {
-        timer_.ScheduleNextFrame();
-    }
+    DrawFrame(pacer_.Step());
     if (--framesUntilCheck_ <= 0) {
         UpdateActivity();
     }
@@ -280,7 +298,7 @@ void Application::DrawFrame(float deltaSeconds) {
     }
     try {
         scene->UpdateClock(LocalTime());
-        if (wallpaper_.RenderFrame({deltaSeconds, PointerPosition()})) {
+        if (wallpaper_.RenderFrame({deltaSeconds, PointerPosition()}, pacer_.SyncInterval())) {
             if (deltaSeconds > 0) {
                 graphicsFailures_ = 0;
             }
@@ -294,12 +312,12 @@ void Application::DrawFrame(float deltaSeconds) {
 
 void Application::ScheduleClock() {
     if (!settings_.showClock) {
-        timer_.Stop();
+        clock_.Stop();
         return;
     }
     const auto now = LocalTime();
     const int second = 1000 - now.wMilliseconds;
-    timer_.ScheduleAfter(settings_.showSeconds ? second : (59 - now.wSecond) * 1000 + second);
+    clock_.ScheduleAfter(settings_.showSeconds ? second : (59 - now.wSecond) * 1000 + second);
 }
 
 void Application::Change(const Settings& settings) {
@@ -329,7 +347,7 @@ void Application::Change(const Settings& settings) {
     if (previous.showIconButton != settings_.showIconButton) {
         PlaceHotspot();
     }
-    timer_.SetFrameRate(settings_.frameRate);
+    ConfigurePacer();
     activity_ = activity_ == Activity::Running ? Activity::Running : Activity::Suspended;
     UpdateActivity();
 }

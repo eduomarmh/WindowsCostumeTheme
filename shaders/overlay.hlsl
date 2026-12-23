@@ -78,7 +78,7 @@ float4 PsTrace(Varyings i) : SV_Target
     float4 s = shape.Sample(linearClamp, i.uv);
     float phase = Hash(s.b + 3.0);
     float span = lerp(1500.0, 2300.0, phase);
-    float head = frac(time * lerp(0.13, 0.19, phase) + phase) * span;
+    float head = frac(Cycle(lerp(0.13, 0.19, phase)) + phase) * span - 60.0;
     float behind = head - s.g;
 
     float packet = behind > 0.0 ? exp(-behind / 130.0) : exp(-behind * behind / 90.0);
@@ -86,6 +86,26 @@ float4 PsTrace(Varyings i) : SV_Target
     float halo = Bloom(s.r, 8.0);
     float light = packet * (core * 1.1 + halo * 0.55) * glow * motion;
     return float4(lerp(accent, 1.0, core * packet * 0.6) * light, 0.0);
+}
+
+// Two lights that circle a closed outline without a beginning or an end.
+float4 PsOrbit(Varyings i) : SV_Target
+{
+    float2 size;
+    shape.GetDimensions(size.x, size.y);
+    float d = shape.Sample(linearClamp, i.uv).r;
+    // Filtering would mix the end of the outline with its start and leave a visible seam.
+    float s = shape.Load(int3(i.uv * size, 0)).g;
+
+    float behind = frac(Cycle(0.085) - s);
+    behind = min(behind, frac(behind + 0.5));
+    float ahead = 0.5 - behind;
+    float light = exp(-behind * 11.0) * (1.0 - exp(-behind * 160.0)) + exp(-ahead * 160.0) * 0.2;
+
+    float core = exp(-d * d / 14.0);
+    float halo = Bloom(d, 9.0);
+    light *= (core * 1.2 + halo * 0.7) * lerp(0.4, 1.0, glow);
+    return float4(lerp(accent, 1.0, core * light * 0.5) * light, 0.0);
 }
 
 float ChamferedBox(float2 p, float2 halfSize, float cut)
@@ -109,7 +129,8 @@ float4 PsPanel(Varyings i) : SV_Target
     float innerRim = Coverage(abs(d + 9.0) - 0.45);
 
     float angle = atan2(p.y * 2.0, p.x) / 6.2832 + 0.5;
-    float runner = exp(-frac(time * 0.09 - angle) * 7.0) + exp(-frac(time * 0.09 - angle + 0.5) * 7.0);
+    float turn = Cycle(0.09) - angle;
+    float runner = exp(-frac(turn) * 7.0) + exp(-frac(turn + 0.5) * 7.0);
     float scan = 0.5 + 0.5 * sin(i.art.y * 1.6);
     float sheen = saturate(1.0 - abs((p.x + p.y * 0.8) / halfSize.x + 0.45) * 2.6);
 

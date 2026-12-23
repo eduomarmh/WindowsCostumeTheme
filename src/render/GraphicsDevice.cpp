@@ -60,10 +60,14 @@ ComPtr<IDXGISwapChain1> GraphicsDevice::CreateSwapChain(HWND window, UINT width,
     desc.Scaling = DXGI_SCALING_STRETCH;
     desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+    desc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
 
     ComPtr<IDXGISwapChain1> swapChain;
-    ThrowIfFailed(factory_->CreateSwapChainForHwnd(device_.Get(), window, &desc, nullptr, nullptr, &swapChain),
-                  "CreateSwapChainForHwnd");
+    if (FAILED(factory_->CreateSwapChainForHwnd(device_.Get(), window, &desc, nullptr, nullptr, &swapChain))) {
+        desc.Flags = 0;
+        ThrowIfFailed(factory_->CreateSwapChainForHwnd(device_.Get(), window, &desc, nullptr, nullptr, &swapChain),
+                      "CreateSwapChainForHwnd");
+    }
     factory_->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER | DXGI_MWA_NO_WINDOW_CHANGES);
     return swapChain;
 }
