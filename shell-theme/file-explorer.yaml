@@ -1,32 +1,33 @@
 # Windhawk mod: Windows 11 File Explorer Styler
 # Remove any other File Explorer theme (such as ExplorerBlurMica) first.
-theme: TintedGlass
-backgroundTranslucentEffect: acrylic
+theme: Translucent Explorer11
+# Mica takes its color from the desktop wallpaper, so the whole window shares one dark tone.
+backgroundTranslucentEffect: mica
 styleConstants:
-  - CommonBgBrush=<WindhawkBlur BlurAmount="18" TintColor="#A6071418" />
-  - Rim=<LinearGradientBrush StartPoint="0,0" EndPoint="1,1" Opacity="0.75"><GradientStop Color="{ThemeResource SystemAccentColorLight1}" Offset="0" /><GradientStop Color="#30FFFFFF" Offset="0.35" /><GradientStop Color="#18FFFFFF" Offset="0.65" /><GradientStop Color="{ThemeResource SystemAccentColor}" Offset="1" /></LinearGradientBrush>
-  - Field=<SolidColorBrush Color="{ThemeResource SystemAccentColor}" Opacity="0.10" />
+  - Line=<SolidColorBrush Color="{ThemeResource SystemAccentColor}" Opacity="0.22" />
+  - Field=<SolidColorBrush Color="{ThemeResource SystemAccentColor}" Opacity="0.06" />
 controlStyles:
   # Command bar
   - target: FileExplorerExtensions.CommandBarControl_Wave1 > Grid, Grid#CommandBarControlRootGrid
     styles:
+      - Background=Transparent
       - BorderThickness=0,0,0,1
-      - BorderBrush:=$Rim
+      - BorderBrush:=$Line
   # Selected tab
   - target: TabViewItem > Grid#LayoutRoot > Canvas > Microsoft.UI.Xaml.Shapes.Path#SelectedBackgroundPath
     styles:
-      - Fill:=<SolidColorBrush Color="{ThemeResource SystemAccentColor}" Opacity="0.20" />
-  # Address and search fields
-  - target: Grid#PART_LayoutRoot
+      - Fill:=<SolidColorBrush Color="{ThemeResource SystemAccentColor}" Opacity="0.12" />
+  # Address and search fields. The items inside the address bar have a part of the same name.
+  - target: FileExplorerExtensions.AddressBarControl > Grid#PART_LayoutRoot
     styles:
       - Background:=$Field
-      - CornerRadius=14
+      - CornerRadius=10
       - BorderThickness=1
-      - BorderBrush:=$Rim
+      - BorderBrush:=$Line
   - target: AutoSuggestBox#FileExplorerSearchBox > Grid#LayoutRoot > TextBox > Grid@CommonStates > Border#BorderElement
     styles:
       - Background:=$Field
-      - CornerRadius=14
+      - CornerRadius=10
       - BorderThickness=1
-      - BorderBrush:=$Rim
+      - BorderBrush:=$Line
 xamlDiagnosticsHandling: block
