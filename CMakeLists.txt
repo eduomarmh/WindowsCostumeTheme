@@ -40,6 +40,7 @@ add_library(costume_core STATIC
     src/render/SceneRenderer.cpp
     src/render/ShaderCompiler.cpp
     src/render/ShapeBaker.cpp
+    src/render/SnowField.cpp
     src/render/TextOutliner.cpp)
 target_link_libraries(costume_core PUBLIC
     costume_options d3d11 dxgi dxguid dwrite windowscodecs ole32 secur32 shell32 uuid)

@@ -146,10 +146,10 @@ void DisplaySurface::SettleSnowOnWindows(float seconds) {
             snow.push_back({static_cast<float>(frame->left - display_.bounds.left),
                             static_cast<float>(frame->right - display_.bounds.left),
                             static_cast<float>(frame->top - display_.bounds.top), snowy.amount,
-                            static_cast<float>(reinterpret_cast<std::uintptr_t>(snowy.window) % 97)});
+                            reinterpret_cast<std::uintptr_t>(snowy.window)});
         }
     }
-    window_.Scene()->SetWindowSnow(std::move(snow));
+    window_.Scene()->SetWindowSnow(snow);
 }
 
 Point DisplaySurface::PointerPosition() const {

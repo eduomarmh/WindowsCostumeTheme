@@ -9,6 +9,12 @@ cbuffer Snow : register(b1)
     float  nearLayer;   // 1 for the few large flakes in front of the panels
     float  seed;        // shape of the drift
     float3 padding;
+    float4 levels[32];  // height along the ledge after snow was pushed around, 1 where it is untouched
+};
+
+cbuffer Clumps : register(b2)
+{
+    float4 clumps[48];  // xy position, z radius, w opacity
 };
 
 static const float3 kSnowLight = float3(0.90, 0.97, 1.00);
@@ -42,6 +48,20 @@ float Surface(float x)
         from = to;
     }
     return from.y;
+}
+
+float LevelAt(int index)
+{
+    index = clamp(index, 0, 127);
+    return levels[index / 4][index % 4];
+}
+
+float Level(float position)
+{
+    float at = saturate(position) * 127.0;
+    int index = (int)at;
+    float t = at - index;
+    return lerp(LevelAt(index), LevelAt(index + 1), t * t * (3.0 - 2.0 * t));
 }
 
 float Coverage(float signedDistance)
@@ -92,6 +112,17 @@ float4 PsFlake(FlakeVaryings i) : SV_Target
     return float4(lerp(kSnowLight, accent, 0.10) * alpha, alpha);
 }
 
+FlakeVaryings VsClump(uint id : SV_VertexID, uint instance : SV_InstanceID)
+{
+    float4 clump = clumps[instance];
+    float2 corner = float2(id & 1, id >> 1) * 2.0 - 1.0;
+    FlakeVaryings o;
+    o.position = ArtToClip(clump.xy + corner * clump.z * step(0.001, clump.w));
+    o.local = corner;
+    o.look = float2(clump.w, 0.35);
+    return o;
+}
+
 struct Varyings
 {
     float4 position : SV_Position;
@@ -122,7 +153,7 @@ Varyings Quad(uint id, float4 bounds)
 
 Varyings VsDrift(uint id : SV_VertexID)
 {
-    return Quad(id, Bounds(depth * 2.6 + 6.0, 14.0));
+    return Quad(id, Bounds(depth * 4.0 + 6.0, 14.0));
 }
 
 // Snow resting on a ledge: a soft uneven crest and a lip that hangs over the edge.
@@ -145,8 +176,9 @@ float4 PsDrift(Varyings i) : SV_Target
     float bed = (before + after + 2.0 * surface) * 0.25;
     float hills = 0.50 + 0.62 * SmoothNoise(along / 74.0 + shapeSeed * 13.0) + 0.26 * SmoothNoise(along / 23.0 + shapeSeed * 7.0);
     float dunes = lerp(1.0, 0.15 + 1.9 * SmoothNoise(along / 210.0 + shapeSeed * 4.0), saturate((right - left - 1400.0) / 400.0));
-    float height = depth * amount * dunes * hills * rounded / (1.0 + slope * 1.4);
-    float lip = (1.5 + 6.5 * SmoothNoise(along / 15.0 + shapeSeed * 3.0)) * saturate(amount * 1.6) * rounded;
+    float level = Level(along / max(right - left, 1.0));
+    float height = depth * amount * level * dunes * hills * rounded / (1.0 + slope * 1.4);
+    float lip = (1.5 + 6.5 * SmoothNoise(along / 15.0 + shapeSeed * 3.0)) * saturate(amount * 1.6) * saturate(level * 1.4) * rounded;
 
     float crest = min(bed, surface) - height;
     float body = Coverage(crest - p.y) * Coverage(p.y - surface - lip) * saturate(height);

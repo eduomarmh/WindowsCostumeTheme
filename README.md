@@ -11,7 +11,8 @@ and matching settings for a floating taskbar and Start menu.
 - **Your name in neon**, written once and then kept lit while light circles its frame. Latin and Arabic names are supported.
 - **Clock and date** on a glass panel, in 12 or 24 hours, with English or Arabic dates.
 - **Icon button** that shows or hides the desktop icons. Files are never moved.
-- **Winter mode**: falling snow that piles up on the frames, the clock, the letters and on open windows. Off by default.
+- **Winter mode**: falling snow that piles up on the frames, the clock, the letters and on open windows.
+  The pointer pushes it aside. Off by default.
 - **Settings window** in English and Arabic: colors, motion, glow, particles, frame rate and pause rules.
 - **Several displays** of any shape, from portrait to ultrawide.
 - **Easy to turn off.** Disable it or quit from the tray icon and the original wallpaper is back.

@@ -5,8 +5,10 @@
 #include "core/Text.h"
 #include "resource.h"
 
+#include <algorithm>
 #include <array>
 #include <cwchar>
+#include <iterator>
 #include <span>
 #include <utility>
 
@@ -18,6 +20,8 @@ constexpr int kMaxFlakes = 900;
 constexpr int kMaxNearFlakes = 22;
 constexpr float kSnowPileSeconds = 150.0f;
 constexpr float kSnowMeltSeconds = 1.6f;
+constexpr float kBrushRadius = 34.0f;
+constexpr float kLetterBrushRadius = 64.0f;
 constexpr float kNameRevealSeconds = 2.4f;
 constexpr float kSweepSpeed = 620.0f;
 constexpr float kMaxDelta = 0.1f;
@@ -54,6 +58,15 @@ struct SnowConstants {
     float nearLayer;
     float seed;
     float unused[3];
+    float levels[SnowField::kSamples];
+};
+
+struct ClumpConstants {
+    float items[SnowClumps::kMaxClumps][4];
+};
+
+struct PatchConstants {
+    float missing[SnowPatch::kRows * SnowPatch::kColumns];
 };
 
 // Paths traced over the conductors of the artwork.
@@ -127,14 +140,6 @@ float Percent(int value) { return static_cast<float>(value) / 100.0f; }
 
 }  // namespace
 
-struct SceneRenderer::SnowLedge {
-    std::span<const Point> points;
-    float depth;
-    bool icicles = false;
-    float amount = 1.0f;
-    float seed = 0.0f;
-};
-
 SceneRenderer::SceneRenderer(const GraphicsDevice& graphics, UINT width, UINT height, UINT taskbarHeight,
                              const Settings& settings)
     : device_(graphics.Device()),
@@ -171,11 +176,14 @@ void SceneRenderer::CreatePipeline() {
     driftPixel_ = compiler_.Pixel(IDR_SHADER_SNOW, "PsDrift");
     icicleVertex_ = compiler_.Vertex(IDR_SHADER_SNOW, "VsIcicles");
     iciclePixel_ = compiler_.Pixel(IDR_SHADER_SNOW, "PsIcicles");
+    clumpVertex_ = compiler_.Vertex(IDR_SHADER_SNOW, "VsClump");
     snowCapPixel_ = compiler_.Pixel(IDR_SHADER_OVERLAY, "PsSnowCap");
 
     frameConstants_ = CreateConstantBuffer<FrameConstants>(device_);
     quadConstants_ = CreateConstantBuffer<QuadConstants>(device_);
     snowConstants_ = CreateConstantBuffer<SnowConstants>(device_);
+    clumpConstants_ = CreateConstantBuffer<ClumpConstants>(device_);
+    patchConstants_ = CreateConstantBuffer<PatchConstants>(device_);
 
     CD3D11_BLEND_DESC blend(D3D11_DEFAULT);
     auto& target = blend.RenderTarget[0];
@@ -230,7 +238,10 @@ void SceneRenderer::BakeName() {
 }
 
 void SceneRenderer::BakeButton() {
-    buttonIcon_ = settings_.showIconButton ? Bake(IconButtonGlyph(iconsVisible_), 16.0f) : BakedShape{};
+    // Both states are kept, so a click only switches between them.
+    for (const bool visible : {false, true}) {
+        buttonIcons_[visible] = settings_.showIconButton ? Bake(IconButtonGlyph(visible), 16.0f) : BakedShape{};
+    }
 }
 
 void SceneRenderer::ApplySettings(const Settings& settings) {
@@ -242,13 +253,6 @@ void SceneRenderer::ApplySettings(const Settings& settings) {
         BakeButton();
     }
     clockKey_.clear();
-}
-
-void SceneRenderer::SetIconsVisible(bool visible) {
-    if (iconsVisible_ != visible) {
-        iconsVisible_ = visible;
-        BakeButton();
-    }
 }
 
 VectorShape SceneRenderer::OutlineTime(const SYSTEMTIME& now, const Box& area) const {
@@ -309,6 +313,8 @@ void SceneRenderer::Advance(const FrameInput& input) {
     } else {
         snowCover_ = input.still ? 0.0f : std::max(snowCover_ - dt / kSnowMeltSeconds, 0.0f);
     }
+
+    BrushSnow(input, dt);
 
     // Exponential easing gives the same speed at every frame rate.
     const float slow = 1.0f - std::exp(-dt * 3.0f);
@@ -381,25 +387,178 @@ void SceneRenderer::DrawFlakes(bool nearLayer) {
     context_->DrawInstanced(4, count, 0, 0);
 }
 
+void SceneRenderer::SetWindowSnow(const std::vector<WindowSnow>& snow) {
+    std::vector<WindowPile> piles;
+    piles.reserve(snow.size());
+    for (const auto& window : snow) {
+        const auto known = std::find_if(windowPiles_.begin(), windowPiles_.end(),
+                                        [&window](const WindowPile& pile) { return pile.snow.id == window.id; });
+        piles.push_back({window, known != windowPiles_.end() ? known->field : SnowField{}});
+    }
+    windowPiles_ = std::move(piles);
+}
+
+Point SceneRenderer::ToArtwork(Point pixels) const noexcept {
+    return {(pixels.x - placement_.offset.x) / placement_.scale, (pixels.y - placement_.offset.y) / placement_.scale};
+}
+
+float SceneRenderer::SnowShare() const noexcept {
+    return snowCover_ * std::min(0.4f + Percent(settings_.snowfall), 1.0f);
+}
+
+float SceneRenderer::SnowLedge::Height(float x) const noexcept {
+    for (std::size_t i = 1; i < count; ++i) {
+        if (x <= points[i].x) {
+            const float t = (x - points[i - 1].x) / std::max(points[i].x - points[i - 1].x, 0.001f);
+            return std::lerp(points[i - 1].y, points[i].y, std::clamp(t, 0.0f, 1.0f));
+        }
+    }
+    return points[count - 1].y;
+}
+
+void SceneRenderer::CollectLedges() {
+    ledges_.clear();
+    if (snowCover_ <= 0.0f) {
+        return;
+    }
+    const auto add = [this](std::span<const Point> points, float depth, SnowField* field, float amount = 1.0f,
+                            float seed = 0.0f) {
+        SnowLedge ledge{{}, points.size(), depth, amount, seed, field};
+        std::copy(points.begin(), points.end(), ledge.points.begin());
+        ledges_.push_back(ledge);
+    };
+    const auto flat = [this](float left, float right, float y) {
+        return std::array<Point, 2>{ToArtwork({left, y}), ToArtwork({right, y})};
+    };
+
+    add(kNameFrameBottom, 34.0f, nullptr);
+    add(kNameFrameTop, 25.0f, &nameSnow_);
+    if (settings_.showClock) {
+        add(PanelBottom(layout::kClockPanel, layout::kClockPanelCut), 30.0f, nullptr);
+        add(PanelTop(layout::kClockPanel, layout::kClockPanelCut), 19.0f, &clockSnow_);
+    }
+    if (settings_.showIconButton) {
+        add(PanelTop(layout::kIconButton, layout::kIconButtonCut), 10.0f, &buttonSnow_);
+    }
+    if (taskbarHeight_ > 0) {
+        constexpr float kRailOffset = 5.0f;
+        auto rail = flat(0.0f, static_cast<float>(width_), static_cast<float>(height_ - taskbarHeight_));
+        for (auto& point : rail) {
+            point.y -= kRailOffset;
+        }
+        add(rail, 17.0f, &railSnow_);
+    }
+    for (auto& [snow, field] : windowPiles_) {
+        add(flat(snow.left, snow.right, snow.top), 34.0f, &field, snow.amount, static_cast<float>(snow.id % 97));
+    }
+}
+
+// The pointer works like a small plow: it pushes snow along a ledge, and what does not fit falls off.
+void SceneRenderer::BrushSnow(const FrameInput& input, float seconds) {
+    CollectLedges();
+    clumps_.Advance(seconds);
+    letterSnow_.Settle(input.sinceLastFrame);
+    for (const auto& ledge : ledges_) {
+        if (ledge.field) {
+            ledge.field->Settle(input.sinceLastFrame);
+        }
+    }
+
+    const Point pointer = ToArtwork({(input.pointer.x + 1.0f) * 0.5f * static_cast<float>(width_),
+                                     (input.pointer.y + 1.0f) * 0.5f * static_cast<float>(height_)});
+    const auto previous = std::exchange(lastPointer_, pointer);
+    if (!previous || ledges_.empty() || seconds <= 0.0f) {
+        return;
+    }
+    const Point step{pointer.x - previous->x, pointer.y - previous->y};
+    const float distance = std::hypot(step.x, step.y);
+    if (distance < 0.5f) {
+        return;
+    }
+
+    constexpr float kStride = 10.0f;
+    const int strides = std::clamp(static_cast<int>(distance / kStride), 1, 256);
+    const auto along = [&](int index) {
+        const float t = static_cast<float>(index) / static_cast<float>(strides);
+        return Point{previous->x + step.x * t, previous->y + step.y * t};
+    };
+
+    for (const auto& ledge : ledges_) {
+        if (!ledge.field) {
+            continue;
+        }
+        const float left = ledge.points.front().x;
+        const float length = ledge.points[ledge.count - 1].x - left;
+        const float reach = ledge.depth * 1.3f * SnowShare() * ledge.amount;
+        std::optional<float> entered;
+        float leaves = 0.0f;
+        for (int i = 0; i <= strides; ++i) {
+            const Point at = along(i);
+            const float surface = ledge.Height(at.x);
+            const float level = std::max(ledge.field->At(at.x - left, length), 0.4f);
+            if (at.x >= left && at.x <= left + length && at.y <= surface + 10.0f && at.y >= surface - reach * level - 8.0f) {
+                entered = entered.value_or(at.x - left);
+                leaves = at.x - left;
+            }
+        }
+        if (entered && length > 1.0f) {
+            const float fallen = ledge.field->Push(*entered, leaves, length, kBrushRadius) * ledge.amount * snowCover_;
+            clumps_.Drop({left + leaves, ledge.Height(left + leaves)}, step.x / distance, fallen);
+        }
+    }
+
+    if (name_) {
+        for (int i = 0; i <= strides; i += 2) {
+            letterSnow_.Wipe(along(i), name_.rect, kLetterBrushRadius);
+        }
+    }
+}
+
 void SceneRenderer::DrawDrifts(const SnowLedge& ledge) {
     SnowConstants snow{};
-    for (std::size_t i = 0; i < ledge.points.size(); ++i) {
+    for (std::size_t i = 0; i < ledge.count; ++i) {
         snow.points[i][0] = ledge.points[i].x;
         snow.points[i][1] = ledge.points[i].y;
     }
-    snow.pointCount = static_cast<float>(ledge.points.size());
-    snow.amount = snowCover_ * ledge.amount * std::min(0.4f + Percent(settings_.snowfall), 1.0f);
+    snow.pointCount = static_cast<float>(ledge.count);
+    snow.amount = SnowShare() * ledge.amount;
     snow.depth = ledge.depth;
     snow.seed = ledge.seed;
+    if (ledge.field) {
+        const auto& levels = ledge.field->Levels();
+        std::copy(levels.begin(), levels.end(), snow.levels);
+    }
     UpdateBuffer(context_, snowConstants_.Get(), snow);
-    context_->VSSetShader(ledge.icicles ? icicleVertex_.Get() : driftVertex_.Get(), nullptr, 0);
-    context_->PSSetShader(ledge.icicles ? iciclePixel_.Get() : driftPixel_.Get(), nullptr, 0);
+    context_->VSSetShader(ledge.field ? driftVertex_.Get() : icicleVertex_.Get(), nullptr, 0);
+    context_->PSSetShader(ledge.field ? driftPixel_.Get() : iciclePixel_.Get(), nullptr, 0);
     context_->OMSetBlendState(premultiplied_.Get(), nullptr, 0xFFFFFFFF);
     context_->Draw(4, 0);
 }
 
+void SceneRenderer::DrawClumps() {
+    if (!clumps_.Any()) {
+        return;
+    }
+    ClumpConstants constants{};
+    for (std::size_t i = 0; i < SnowClumps::kMaxClumps; ++i) {
+        const auto& clump = clumps_.All()[i];
+        const float item[] = {clump.position.x, clump.position.y, clump.radius, std::min(clump.life * 2.5f, 1.0f)};
+        std::copy(std::begin(item), std::end(item), constants.items[i]);
+    }
+    UpdateBuffer(context_, clumpConstants_.Get(), constants);
+    context_->VSSetConstantBuffers(2, 1, clumpConstants_.GetAddressOf());
+    context_->VSSetShader(clumpVertex_.Get(), nullptr, 0);
+    context_->PSSetShader(flakePixel_.Get(), nullptr, 0);
+    context_->OMSetBlendState(premultiplied_.Get(), nullptr, 0xFFFFFFFF);
+    context_->DrawInstanced(4, SnowClumps::kMaxClumps, 0, 0);
+}
+
 void SceneRenderer::DrawSnowCap(const BakedShape& shape, float strokeWidth, float height, float reveal) {
     if (shape) {
+        PatchConstants patch{};
+        std::copy(letterSnow_.Missing().begin(), letterSnow_.Missing().end(), patch.missing);
+        UpdateBuffer(context_, patchConstants_.Get(), patch);
+        context_->PSSetConstantBuffers(2, 1, patchConstants_.GetAddressOf());
         const Neon look{strokeWidth, 0.0f, 0.0f, height * snowCover_, reveal};
         DrawQuad(snowCapPixel_.Get(), premultiplied_.Get(), shape.rect, shape.range, look, shape.texture.Get());
     }
@@ -447,7 +606,6 @@ void SceneRenderer::Render(ID3D11RenderTargetView* target, const FrameInput& inp
     ID3D11SamplerState* samplers[] = {clampSampler_.Get(), mirrorSampler_.Get()};
     context_->PSSetSamplers(0, ARRAYSIZE(samplers), samplers);
 
-    const bool snowy = snowCover_ > 0.0f;
     // Only one set of quad constants is visible to the shaders at a time.
     const auto drawSnow = [&](auto&& draw) {
         ID3D11Buffer* snow = snowConstants_.Get();
@@ -479,35 +637,17 @@ void SceneRenderer::Render(ID3D11RenderTargetView* target, const FrameInput& inp
 
     if (settings_.showIconButton) {
         DrawPanel(layout::kIconButton, layout::kIconButtonCut, 0.80f, hover_);
-        DrawNeon(buttonIcon_, {2.2f, 4.0f, 0.85f, 0.0f, 1.0f, -1000.0f, hover_});
+        DrawNeon(buttonIcons_[iconsVisible_], {2.2f, 4.0f, 0.85f, 0.0f, 1.0f, -1000.0f, hover_});
     }
 
-    if (snowy) {
+    if (snowCover_ > 0.0f) {
         DrawSnowCap(name_, 4.6f, 9.0f, nameLook.reveal);
     }
-    drawSnow([&] {
-        if (snowy) {
-            DrawDrifts({kNameFrameBottom, 34.0f, true});
-            DrawDrifts({kNameFrameTop, 25.0f});
-            if (settings_.showClock) {
-                DrawDrifts({PanelBottom(layout::kClockPanel, layout::kClockPanelCut), 30.0f, true});
-                DrawDrifts({PanelTop(layout::kClockPanel, layout::kClockPanelCut), 19.0f});
-            }
-            if (settings_.showIconButton) {
-                DrawDrifts({PanelTop(layout::kIconButton, layout::kIconButtonCut), 10.0f});
-            }
-            if (taskbarHeight_ > 0) {
-                const float rail = (static_cast<float>(height_ - taskbarHeight_) - placement_.offset.y) / placement_.scale - 5.0f;
-                const float left = -placement_.offset.x / placement_.scale;
-                DrawDrifts({std::array<Point, 2>{{{left, rail}, {left + static_cast<float>(width_) / placement_.scale, rail}}}, 17.0f});
-            }
-            for (const auto& window : windowSnow_) {
-                const float top = (window.top - placement_.offset.y) / placement_.scale;
-                const float left = (window.left - placement_.offset.x) / placement_.scale;
-                const float right = (window.right - placement_.offset.x) / placement_.scale;
-                DrawDrifts({std::array<Point, 2>{{{left, top}, {right, top}}}, 34.0f, false, window.amount, window.seed});
-            }
+    drawSnow([this] {
+        for (const auto& ledge : ledges_) {
+            DrawDrifts(ledge);
         }
+        DrawClumps();
         DrawFlakes(true);
     });
 

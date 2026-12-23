@@ -2,6 +2,7 @@
 #include "core/Strings.h"
 #include "core/Text.h"
 #include "render/SceneLayout.h"
+#include "render/SnowField.h"
 #include "render/TextOutliner.h"
 
 #include <cmath>
@@ -21,6 +22,25 @@ int g_failures = 0;
             ++g_failures;                                                    \
         }                                                                    \
     } while (false)
+
+void PushedSnowHeapsUpAheadAndReturns() {
+    constexpr float kLength = 1000.0f;
+    SnowField field;
+    float fallen = 0.0f;
+    for (float x = 200.0f; x < 500.0f; x += 20.0f) {
+        fallen += field.Push(x, x + 20.0f, kLength, 34.0f);
+    }
+    CHECK(field.At(350.0f, kLength) < 0.1f);
+    CHECK(field.At(560.0f, kLength) > 1.2f);
+    CHECK(field.At(100.0f, kLength) == 1.0f);
+    CHECK(fallen > 0.0f);
+    for (const float level : field.Levels()) {
+        CHECK(level >= 0.0f && level <= 2.21f);
+    }
+    field.Settle(120.0f);
+    CHECK(field.At(350.0f, kLength) == 1.0f);
+    CHECK(field.At(560.0f, kLength) == 1.0f);
+}
 
 void SettingsSurviveRoundTrip() {
     Settings original;
@@ -98,6 +118,7 @@ void EssentialAreaIsAlwaysVisible() {
 }  // namespace
 
 int main() {
+    PushedSnowHeapsUpAheadAndReturns();
     SettingsSurviveRoundTrip();
     DamagedSettingsFallBack();
     NamesAreSanitized();

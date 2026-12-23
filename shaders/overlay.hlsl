@@ -145,6 +145,26 @@ float4 PsPanel(Varyings i) : SV_Target
     return float4(color, max(alpha, rim * 0.8));
 }
 
+cbuffer Patch : register(b2)
+{
+    float4 missing[128];  // 64 columns and 8 rows across the shape, 1 where the snow was wiped away
+};
+
+float MissingAt(int column, int row)
+{
+    int index = clamp(row, 0, 7) * 64 + clamp(column, 0, 63);
+    return missing[index / 4][index % 4];
+}
+
+float Missing(float2 uv)
+{
+    float2 at = saturate(uv) * float2(63.0, 7.0);
+    int2 cell = (int2)at;
+    float2 t = at - cell;
+    return lerp(lerp(MissingAt(cell.x, cell.y), MissingAt(cell.x + 1, cell.y), t.x),
+                lerp(MissingAt(cell.x, cell.y + 1), MissingAt(cell.x + 1, cell.y + 1), t.x), t.y);
+}
+
 float Solid(float2 uv)
 {
     float4 s = shape.Sample(linearClamp, uv);
@@ -155,12 +175,12 @@ float Solid(float2 uv)
 float4 PsSnowCap(Varyings i) : SV_Target
 {
     float bumps = 0.65 + 0.35 * sin(i.art.x * 0.19) * sin(i.art.x * 0.083 + 1.3);
-    float height = fillGain * bumps;
+    float height = fillGain * bumps * (1.0 - Missing(i.uv));
     float2 down = float2(0.0, 1.0 / rect.w);
 
     float below = max(Solid(i.uv + down * height), Solid(i.uv + down * height * 0.5));
     float here = Solid(i.uv - down * 1.5);
-    float cap = below * (1.0 - here) * smoothstep(0.0, 0.03, reveal * 1.04 - shape.Sample(linearClamp, i.uv).g);
+    float cap = saturate(height) * below * (1.0 - here) * smoothstep(0.0, 0.03, reveal * 1.04 - shape.Sample(linearClamp, i.uv).g);
     float3 color = lerp(float3(0.90, 0.97, 1.0), accent, 0.12 + 0.25 * Solid(i.uv + down * height * 0.35));
     return float4(color * cap, cap) * 0.94;
 }

@@ -4,11 +4,13 @@
 #include "render/GraphicsDevice.h"
 #include "render/SceneLayout.h"
 #include "render/ShapeBaker.h"
+#include "render/SnowField.h"
 #include "render/TextOutliner.h"
 
+#include <array>
+#include <cstdint>
 #include <optional>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace costume {
@@ -16,8 +18,8 @@ namespace costume {
 // Snow on the upper edge of a window that floats above the desktop, in pixels of the output.
 struct WindowSnow {
     float left, right, top;
-    float amount;  // 0..1
-    float seed;    // Gives every window its own shape.
+    float amount;       // 0..1
+    std::uintptr_t id;  // Tells windows apart.
 };
 
 struct FrameInput {
@@ -35,13 +37,13 @@ public:
     SceneRenderer(const GraphicsDevice& graphics, UINT width, UINT height, UINT taskbarHeight, const Settings& settings);
 
     void ApplySettings(const Settings& settings);
-    void SetIconsVisible(bool visible);
+    void SetIconsVisible(bool visible) noexcept { iconsVisible_ = visible; }
     void SetButtonHovered(bool hovered) noexcept { hoverTarget_ = hovered ? 1.0f : 0.0f; }
 
     // Rebuilds the clock only when the displayed text differs from the given time.
     void UpdateClock(const SYSTEMTIME& now);
 
-    void SetWindowSnow(std::vector<WindowSnow> snow) { windowSnow_ = std::move(snow); }
+    void SetWindowSnow(const std::vector<WindowSnow>& snow);
     bool Winter() const noexcept { return settings_.winter; }
 
     void Render(ID3D11RenderTargetView* target, const FrameInput& input);
@@ -50,7 +52,23 @@ public:
     RECT ToPixels(const Box& box) const noexcept;
 
 private:
-    struct SnowLedge;
+    struct WindowPile {
+        WindowSnow snow;
+        SnowField field;
+    };
+
+    // An edge that catches snow, from left to right.
+    struct SnowLedge {
+        std::array<Point, 6> points{};
+        std::size_t count = 0;
+        float depth = 0;
+        float amount = 1;
+        float seed = 0;
+        SnowField* field = nullptr;  // Icicles have none.
+
+        float Height(float x) const noexcept;
+    };
+
     struct Neon {
         float strokeWidth;
         float glowRadius;
@@ -75,6 +93,11 @@ private:
     void DrawParticles();
     void DrawFlakes(bool nearLayer);
     void DrawDrifts(const SnowLedge& ledge);
+    void DrawClumps();
+    void CollectLedges();
+    void BrushSnow(const FrameInput& input, float seconds);
+    Point ToArtwork(Point pixels) const noexcept;
+    float SnowShare() const noexcept;
     void DrawSnowCap(const BakedShape& shape, float strokeWidth, float height, float reveal);
     void DrawQuad(ID3D11PixelShader* shader, ID3D11BlendState* blend, const Box& rect, float range, const Neon& look,
                   ID3D11ShaderResourceView* texture);
@@ -93,20 +116,25 @@ private:
     TextOutliner text_;
 
     ComPtr<ID3D11VertexShader> sceneVertex_, particleVertex_, overlayVertex_;
-    ComPtr<ID3D11VertexShader> flakeVertex_, driftVertex_, icicleVertex_;
+    ComPtr<ID3D11VertexShader> flakeVertex_, driftVertex_, icicleVertex_, clumpVertex_;
     ComPtr<ID3D11PixelShader> scenePixel_, particlePixel_, neonPixel_, tracePixel_, orbitPixel_, panelPixel_;
     ComPtr<ID3D11PixelShader> flakePixel_, driftPixel_, iciclePixel_, snowCapPixel_;
-    ComPtr<ID3D11Buffer> frameConstants_, quadConstants_, snowConstants_;
+    ComPtr<ID3D11Buffer> frameConstants_, quadConstants_, snowConstants_, clumpConstants_, patchConstants_;
     ComPtr<ID3D11BlendState> additive_, premultiplied_;
     ComPtr<ID3D11SamplerState> clampSampler_, mirrorSampler_;
     ComPtr<ID3D11RasterizerState> rasterizer_;
     ComPtr<ID3D11DepthStencilState> noDepth_;
     ComPtr<ID3D11ShaderResourceView> base_, ribbons_, control_;
 
-    BakedShape traces_, frameTrace_, name_, time_, day_, month_, buttonIcon_;
+    BakedShape traces_, frameTrace_, name_, time_, day_, month_, buttonIcons_[2];
 
     Settings settings_;
-    std::vector<WindowSnow> windowSnow_;
+    std::vector<WindowPile> windowPiles_;
+    std::vector<SnowLedge> ledges_;
+    SnowField nameSnow_, clockSnow_, buttonSnow_, railSnow_;
+    SnowPatch letterSnow_;
+    SnowClumps clumps_;
+    std::optional<Point> lastPointer_;
     std::wstring clockKey_;
     bool iconsVisible_ = true;
     double elapsed_ = 0;
