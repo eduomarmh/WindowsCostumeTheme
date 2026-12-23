@@ -43,24 +43,6 @@ public static class Shell {
         mouse_event(4, 0, 0, 0, UIntPtr.Zero);
     }
 
-    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(long point);
-    public static string ClassAt(int x, int y) { return ClassOf(WindowFromPoint(((long)y << 32) | (uint)x)); }
-
-    [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr w, out uint key, out byte alpha, out uint flags);
-    [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtr(IntPtr w, int i);
-    public static string[] All(string wanted) {
-        var list = new System.Collections.Generic.List<string>();
-        EnumWindows((window, _) => {
-            var name = ClassOf(window);
-            if (name == "Progman" || name == "WorkerW") EnumChildWindows(window, (child, p) => {
-                Rect r; GetWindowRect(child, out r); uint k, f; byte a; bool ok = GetLayeredWindowAttributes(child, out k, out a, out f);
-                list.Add(ClassOf(child) + " vis " + IsWindowVisible(child) + " rect " + r.Left + "," + r.Top + "," + r.Right + "," + r.Bottom + " alpha " + (ok ? a.ToString() : "none") + " ex " + GetWindowLongPtr(child, -20).ToString("x") + " style " + GetWindowLongPtr(child, -16).ToString("x") + " parent " + ClassOf(GetParent(child)));
-                return true; }, IntPtr.Zero);
-            return true;
-        }, IntPtr.Zero);
-        return list.ToArray();
-    }
-
     public static string ClassOf(IntPtr window) {
         var name = new StringBuilder(128);
         GetClassName(window, name, name.Capacity);
@@ -156,7 +138,7 @@ try {
 
     # A song appears as a card. Its button reaches the player, and the card can be dragged to another place.
     $log = Join-Path $env:TEMP 'player.txt'
-    $song = Start-Process -FilePath $Player -ArgumentList 'assets/company.png', '40' -PassThru -RedirectStandardOutput $log
+    $song = Start-Process -FilePath $Player -ArgumentList 'assets/company.png', '40' -NoNewWindow -PassThru -RedirectStandardOutput $log
     Start-Sleep -Seconds 6
     $card = [Shell]::FindOnDesktop('CostumeThemeHotspot', 100)
     if ($card -eq [IntPtr]::Zero) { throw 'The music card is not shown' }
@@ -164,17 +146,12 @@ try {
     [void][Shell]::GetWindowRect($card, [ref] $before)
     $width = $before.Right - $before.Left
     $height = $before.Bottom - $before.Top
-    $button = New-Object Shell+Rect
-    [void][Shell]::GetWindowRect([Shell]::FindOnDesktop('CostumeThemeHotspot'), [ref] $button)
-    Write-Host "DBG card $($before.Left),$($before.Top),$($before.Right),$($before.Bottom) under it: $([Shell]::ClassAt([int]($before.Left + $width * 0.7), [int]($before.Top + $height * 0.25)))"
-    foreach ($w in [Shell]::All('CostumeThemeHotspot')) { Write-Host "DBG $w" }
     [Shell]::Drag([int]($before.Left + $width * 0.7), [int]($before.Top + $height * 0.25), -150, 60)
     Start-Sleep -Seconds 2
     $after = New-Object Shell+Rect
     [void][Shell]::GetWindowRect($card, [ref] $after)
     $place = (Select-String -Path $settings -Pattern '^music_(left|top)=.*').Line -join ' '
     Write-Host "The music card moved by $($after.Left - $before.Left), $($after.Top - $before.Top): $place"
-    Write-Host "The music card target is $([Shell]::ClassAt([int]($after.Left + $width * 0.5), [int]($after.Top + $height * 0.867)))"
     if ([Math]::Abs($after.Left - $before.Left + 150) -gt 3 -or [Math]::Abs($after.Top - $before.Top - 60) -gt 3) {
         throw 'The music card is not where it was dropped'
     }
