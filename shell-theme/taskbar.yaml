@@ -23,5 +23,5 @@ controlStyles:
       - Visibility=Collapsed
 themeResourceVariables:
   - ""
-clickThroughTaskbar: true
+clickThroughTaskbar: 1
 xamlDiagnosticsHandling: alert
