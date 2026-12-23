@@ -24,7 +24,8 @@ public:
     bool Create();
     void Destroy() noexcept;
 
-    // Has to be called after every change of the parent, because the shell resets the transparency.
+    // Call once the window is attached. Windows caches a value that is set earlier, ignores the repeated call
+    // and then draws the window as an opaque rectangle.
     bool MakeInvisible() const noexcept;
 
     HWND Handle() const noexcept { return window_; }
