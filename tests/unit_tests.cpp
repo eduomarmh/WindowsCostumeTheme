@@ -6,12 +6,17 @@
 #include "render/Crystal.h"
 #include "render/SceneLayout.h"
 #include "render/SnowField.h"
+#include "render/Snowballs.h"
 #include "render/TextOutliner.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cwchar>
+#include <initializer_list>
+#include <iterator>
+#include <vector>
 
 using namespace costume;
 
@@ -117,6 +122,148 @@ void PushedSnowHeapsUpAheadAndReturns() {
     CHECK(field.At(560.0f, kLength) == 1.0f);
 }
 
+// A flat, snowy floor with everything that acts on it.
+struct Winter {
+    SnowField field;
+    std::array<SnowLedge, 1> ledges{};
+    ParticlePool powder{620.0f};
+    Snowballs balls;
+    Point pointer{1000, 0};
+
+    Winter() {
+        ledges[0].points = {{{0, 1000}, {2752, 1000}}};
+        ledges[0].count = 2;
+        ledges[0].depth = 17.0f;
+        ledges[0].field = &field;
+        ledges[0].solid = true;
+    }
+
+    void Run(float seconds) {
+        for (float time = 0; time < seconds; time += 1.0f / 60.0f) {
+            balls.Advance(1.0f / 60.0f, ledges, 1.0f, {0, 0, 2752, 1000}, pointer, powder);
+        }
+    }
+
+    // Moves the pointer along the ground and brushes the snow like the scene does.
+    void Sweep(float from, float to, float speed) {
+        constexpr float kFrame = 1.0f / 60.0f;
+        pointer = {from, 400};
+        Run(kFrame);
+        pointer.y = 988;
+        Run(kFrame);
+        const float step = (to > from ? speed : -speed) * kFrame;
+        while ((to - pointer.x) * step > 0.0f) {
+            const float previous = pointer.x;
+            pointer.x += step;
+            balls.Advance(kFrame, ledges, 1.0f, {0, 0, 2752, 1000}, pointer, powder);
+            balls.Gather(ledges[0], previous, pointer.x, 1.0f);
+            field.Push(previous, pointer.x, 2752, 34.0f);
+        }
+        pointer = {pointer.x, 0};
+    }
+
+    std::vector<SnowBody> Alive() const {
+        std::vector<SnowBody> alive;
+        std::copy_if(balls.All().begin(), balls.All().end(), std::back_inserter(alive),
+                     [](const SnowBody& body) { return body.alive; });
+        return alive;
+    }
+
+    std::vector<SnowBody> Stack(std::initializer_list<float> radii) {
+        balls.Clear();
+        for (const float radius : radii) {
+            balls.Add({1500, 600}, radius);
+            Run(1.5f);
+        }
+        return Alive();
+    }
+};
+
+void RolledSnowBecomesAGrowingBall() {
+    Winter winter;
+    winter.Sweep(300, 700, 500);
+    CHECK(winter.Alive().size() == 1);
+    const float early = winter.Alive()[0].radii[0];
+    winter.Sweep(winter.Alive()[0].base.x - 60, 1700, 500);
+    CHECK(winter.Alive().size() == 1);
+    CHECK(winter.Alive()[0].radii[0] > early * 1.4f);
+    CHECK(winter.Alive()[0].radii[0] <= Snowballs::kLargest);
+    winter.Run(6.0f);
+    CHECK(winter.Alive()[0].velocity.x == 0.0f && winter.Alive()[0].grounded);
+}
+
+void BallsStackIntoSnowmenAndHeaps() {
+    Winter winter;
+    CHECK(winter.Stack({50, 38}).size() == 1 && winter.Alive()[0].balls == 2);
+    CHECK(winter.Stack({50, 38, 28}).size() == 1 && winter.Alive()[0].balls == 3);
+    const float tall = winter.Alive()[0].Bounds().height;
+    CHECK(winter.Stack({30, 22, 16})[0].Bounds().height < tall * 0.7f);
+
+    // A larger ball on a smaller one, or a fourth ball, ends in a heap that reflects the amount of snow.
+    CHECK(winter.Stack({25, 45}).size() == 1 && winter.Alive()[0].IsHeap());
+    const float low = winter.Alive()[0].height;
+    CHECK(winter.Stack({55, 45, 35, 25}).size() == 1 && winter.Alive()[0].IsHeap());
+    CHECK(winter.Alive()[0].height > low * 1.3f);
+    winter.Run(700.0f);
+    CHECK(winter.Alive().empty());
+}
+
+void BallsPushBreakAndBurst() {
+    const auto meet = [](float first, float second, float speed) {
+        Winter winter;
+        winter.balls.Add({1000, 1000}, first)->velocity.x = speed;
+        winter.balls.Add({1000 + first + second + 20, 1000}, second);
+        winter.Run(1.0f);
+        return winter.Alive();
+    };
+    const auto pushed = meet(40, 40, 500);
+    CHECK(pushed.size() == 2 && pushed[1].base.x > 1100.0f);
+    CHECK(pushed.size() == 2 && pushed[1].base.x - pushed[0].base.x >= pushed[0].radii[0] + pushed[1].radii[0] - 1.0f);
+    CHECK(meet(40, 40, 1600).empty());
+    const auto broken = meet(18, 50, 1600);
+    CHECK(broken.size() == 1 && broken[0].radii[0] >= 50.0f);
+}
+
+void BallsAreLiftedAndDropped() {
+    Winter winter;
+    winter.balls.Add({600, 1000}, 50);
+    winter.balls.Add({1000, 1000}, 36);
+    winter.pointer = {1000, 964};
+    winter.Run(0.5f);
+    CHECK(!winter.balls.Lift({1300, 964}));
+    CHECK(winter.balls.Lift({1000, 964}));
+    for (int i = 0; i <= 40; ++i) {
+        const float t = static_cast<float>(i) / 40.0f;
+        winter.pointer = {1000 - 390 * t, 964 - 160 * t};
+        winter.balls.Carry(winter.pointer);
+        winter.Run(1.0f / 60.0f);
+    }
+    winter.Run(0.3f);
+    winter.balls.Release();
+    winter.Run(1.5f);
+    CHECK(winter.Alive().size() == 1 && winter.Alive()[0].balls == 2);
+
+    // Nothing below: whatever stood on a window falls down and leaves.
+    winter.ledges[0].solid = false;
+    winter.Run(3.0f);
+    CHECK(winter.Alive().empty());
+}
+
+void ManyBallsStayInOrder() {
+    Winter winter;
+    for (int i = 0; i < 400; ++i) {
+        const float at = static_cast<float>(i * 397 % 2700);
+        if (SnowBody* ball = winter.balls.Add({at, 700}, 13.0f + static_cast<float>(i * 31 % 50))) {
+            ball->velocity = {static_cast<float>(i * 733 % 4000 - 2000), static_cast<float>(i * 211 % 900 - 450)};
+        }
+        winter.Run(0.1f);
+        for (const auto& body : winter.Alive()) {
+            CHECK(std::isfinite(body.base.x) && std::isfinite(body.base.y) && std::isfinite(body.radii[0]));
+            CHECK(body.base.x >= 0.0f && body.base.x <= 2752.0f && body.base.y <= 1001.0f);
+        }
+    }
+}
+
 void SettingsSurviveRoundTrip() {
     Settings original;
     original.language = Language::Arabic;
@@ -127,6 +274,7 @@ void SettingsSurviveRoundTrip() {
     original.musicLeft = -120;
     original.musicTop = 77;
     original.snowfall = 35;
+    original.snowballs = false;
     original.pausePolicy = PausePolicy::WhenCovered;
     original.showSeconds = true;
     CHECK(ParseSettings(SerializeSettings(original)) == original);
@@ -200,6 +348,11 @@ int main() {
     TrackPositionStopsAtTheEnd();
     CrystalEdgesRunFromLeftToRight();
     PushedSnowHeapsUpAheadAndReturns();
+    RolledSnowBecomesAGrowingBall();
+    BallsStackIntoSnowmenAndHeaps();
+    BallsPushBreakAndBurst();
+    BallsAreLiftedAndDropped();
+    ManyBallsStayInOrder();
     SettingsSurviveRoundTrip();
     DamagedSettingsFallBack();
     NamesAreSanitized();

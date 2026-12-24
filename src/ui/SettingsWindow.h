@@ -37,7 +37,7 @@ public:
     bool PreTranslate(const MSG& message);
 
 private:
-    enum class Page { General, Identity, Appearance, Effects, Performance, About, Count };
+    enum class Page { General, Identity, Appearance, Effects, Winter, Performance, About, Count };
     static constexpr int kPageCount = static_cast<int>(Page::Count);
 
     static LRESULT CALLBACK WindowProc(HWND, UINT, WPARAM, LPARAM);

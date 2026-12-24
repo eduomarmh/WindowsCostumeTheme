@@ -72,6 +72,14 @@ struct PoolConstants {
     float items[ParticlePool::kCapacity][4];
 };
 
+struct BodyConstants {
+    struct {
+        float x, y, turn, look;
+        float shape[3], balls;
+        float settled, opacity, seed, grounded;
+    } bodies[Snowballs::kCapacity];
+};
+
 struct PlayerConstants {
     float bars[kSpectrumBars];
     float progress;
@@ -194,6 +202,8 @@ void SceneRenderer::CreatePipeline() {
     icicleVertex_ = compiler_.Vertex(IDR_SHADER_SNOW, "VsIcicles");
     iciclePixel_ = compiler_.Pixel(IDR_SHADER_SNOW, "PsIcicles");
     poolVertex_ = compiler_.Vertex(IDR_SHADER_SNOW, "VsParticle");
+    bodyVertex_ = compiler_.Vertex(IDR_SHADER_SNOWMEN, "VsBody");
+    bodyPixel_ = compiler_.Pixel(IDR_SHADER_SNOWMEN, "PsBody");
     coverPixel_ = compiler_.Pixel(IDR_SHADER_OVERLAY, "PsCover");
     playerPixel_ = compiler_.Pixel(IDR_SHADER_OVERLAY, "PsPlayer");
     sparkPixel_ = compiler_.Pixel(IDR_SHADER_SNOW, "PsSpark");
@@ -203,6 +213,7 @@ void SceneRenderer::CreatePipeline() {
     quadConstants_ = CreateConstantBuffer<QuadConstants>(device_);
     snowConstants_ = CreateConstantBuffer<SnowConstants>(device_);
     poolConstants_ = CreateConstantBuffer<PoolConstants>(device_);
+    bodyConstants_ = CreateConstantBuffer<BodyConstants>(device_);
     playerConstants_ = CreateConstantBuffer<PlayerConstants>(device_);
     patchConstants_ = CreateConstantBuffer<PatchConstants>(device_);
 
@@ -486,16 +497,6 @@ float SceneRenderer::SnowShare() const noexcept {
     return snowCover_ * std::min(0.4f + Percent(settings_.snowfall), 1.0f);
 }
 
-float SceneRenderer::SnowLedge::Height(float x) const noexcept {
-    for (std::size_t i = 1; i < count; ++i) {
-        if (x <= points[i].x) {
-            const float t = (x - points[i - 1].x) / std::max(points[i].x - points[i - 1].x, 0.001f);
-            return std::lerp(points[i - 1].y, points[i].y, std::clamp(t, 0.0f, 1.0f));
-        }
-    }
-    return points[count - 1].y;
-}
-
 void SceneRenderer::CollectLedges() {
     ledges_.clear();
     if (snowCover_ <= 0.0f) {
@@ -503,8 +504,14 @@ void SceneRenderer::CollectLedges() {
     }
     const auto add = [this](std::span<const Point> points, float depth, SnowField* field, float amount = 1.0f,
                             float seed = 0.0f) {
-        SnowLedge ledge{{}, points.size(), depth, amount, seed, field, false};
+        SnowLedge ledge;
         std::copy(points.begin(), points.end(), ledge.points.begin());
+        ledge.count = points.size();
+        ledge.depth = depth;
+        ledge.amount = amount;
+        ledge.seed = seed;
+        ledge.field = field;
+        ledge.solid = field != nullptr;
         ledges_.push_back(ledge);
     };
     const auto flat = [this](float left, float right, float y) {
@@ -518,6 +525,7 @@ void SceneRenderer::CollectLedges() {
             point = {point.x + offset.x, point.y + offset.y};
         }
         add(std::span(points).first(count), snow, &crystalSnow_[i], 1.0f, static_cast<float>(i) + 40.0f);
+        ledges_.back().solid = false;  // Too steep and always in motion.
     }
     add(kNameFrameBottom, 34.0f, nullptr);
     add(kNameFrameTop, 25.0f, &nameSnow_);
@@ -527,6 +535,7 @@ void SceneRenderer::CollectLedges() {
     }
     if (settings_.showIconButton) {
         add(PanelTop(layout::kIconButton, layout::kIconButtonCut), 10.0f, &buttonSnow_);
+        ledges_.back().solid = false;
     }
     if (taskbarHeight_ > 0) {
         constexpr float kRailOffset = 5.0f;
@@ -564,9 +573,15 @@ void SceneRenderer::BrushSnow(const FrameInput& input, float seconds) {
         }
     }
 
+    if (!settings_.snowballs || snowCover_ <= 0.0f) {
+        balls_.Clear();
+    }
+    balls_.Advance(seconds, ledges_, SnowShare(), VisibleArea(),
+                   input.pointerOnDesktop ? std::optional(pointer_) : std::nullopt, clumps_);
+
     const Point pointer = pointer_;
     const auto previous = std::exchange(lastPointer_, pointer);
-    if (!previous || ledges_.empty() || seconds <= 0.0f) {
+    if (!previous || ledges_.empty() || seconds <= 0.0f || balls_.Carrying()) {
         return;
     }
     const Point step{pointer.x - previous->x, pointer.y - previous->y};
@@ -601,6 +616,9 @@ void SceneRenderer::BrushSnow(const FrameInput& input, float seconds) {
             }
         }
         if (entered && length > 1.0f) {
+            if (settings_.snowballs && input.pointerOnDesktop) {
+                balls_.Gather(ledge, *entered, leaves, SnowShare());
+            }
             const float fallen = ledge.field->Push(*entered, leaves, length, kBrushRadius) * ledge.amount * snowCover_;
             clumps_.Drop({left + leaves, ledge.Height(left + leaves)}, step.x / distance, fallen);
         }
@@ -632,6 +650,32 @@ void SceneRenderer::DrawDrifts(const SnowLedge& ledge) {
     context_->PSSetShader(ledge.field ? driftPixel_.Get() : iciclePixel_.Get(), nullptr, 0);
     context_->OMSetBlendState(premultiplied_.Get(), nullptr, 0xFFFFFFFF);
     context_->Draw(4, 0);
+}
+
+void SceneRenderer::DrawBodies() {
+    if (!balls_.Any()) {
+        return;
+    }
+    BodyConstants constants{};
+    const float opacity = settings_.winter ? 1.0f : snowCover_;
+    for (std::size_t i = 0; i < Snowballs::kCapacity; ++i) {
+        const SnowBody& body = balls_.All()[i];
+        auto& out = constants.bodies[i];
+        out = {body.base.x, body.base.y, body.turn, body.look, {}, static_cast<float>(body.balls), body.settled,
+               body.alive ? opacity : 0.0f, body.seed, body.grounded ? 1.0f : 0.0f};
+        if (body.IsHeap()) {
+            out.shape[0] = body.width;
+            out.shape[1] = body.height;
+        } else {
+            std::copy(body.radii.begin(), body.radii.end(), out.shape);
+        }
+    }
+    UpdateBuffer(context_, bodyConstants_.Get(), constants);
+    context_->VSSetConstantBuffers(2, 1, bodyConstants_.GetAddressOf());
+    context_->VSSetShader(bodyVertex_.Get(), nullptr, 0);
+    context_->PSSetShader(bodyPixel_.Get(), nullptr, 0);
+    context_->OMSetBlendState(premultiplied_.Get(), nullptr, 0xFFFFFFFF);
+    context_->DrawInstanced(4, static_cast<UINT>(Snowballs::kCapacity), 0, 0);
 }
 
 void SceneRenderer::DrawPool(const ParticlePool& pool, ID3D11PixelShader* shader, ID3D11BlendState* blend) {
@@ -802,6 +846,7 @@ void SceneRenderer::Render(ID3D11RenderTargetView* target, const FrameInput& inp
                 DrawDrifts(ledge);
             }
         }
+        DrawBodies();
         DrawPool(clumps_, flakePixel_.Get(), premultiplied_.Get());
         DrawPool(sparks_, sparkPixel_.Get(), additive_.Get());
         DrawFlakes(true);

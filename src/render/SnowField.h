@@ -15,6 +15,9 @@ public:
     // Moves the snow between two positions on a ledge of the given length. Returns how much left the ledge.
     float Push(float from, float to, float length, float radius) noexcept;
 
+    // Removes a share of the snow around a position. Returns how much was taken, relative to an untouched layer.
+    float Take(float position, float length, float radius, float share) noexcept;
+
     // Lets fallen snow level the ledge again.
     void Settle(float seconds) noexcept;
 

@@ -21,6 +21,9 @@ cbuffer Frame : register(b0)
 // Kept in step with Crystal.h.
 static const float2 kCore = float2(1010.0, 800.0);
 
+static const float3 kSnowLight = float3(0.90, 0.97, 1.00);
+static const float3 kSnowShade = float3(0.30, 0.45, 0.58);
+
 // The time wraps after 4000 pi seconds. Angular speeds with at most three decimals complete a whole number of
 // turns until then, and Cycle rounds repeating motion the same way, so the wrap can never be seen.
 static const float  kTimeWrap = 12566.3706;

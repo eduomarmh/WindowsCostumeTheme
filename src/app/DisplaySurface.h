@@ -67,6 +67,8 @@ private:
     void RedrawIfIdle() noexcept;
     void AttachMusicCard(const DesktopHost& desktop);
     void UpdateMusicTarget();
+    void AttachSnowTarget(const DesktopHost& desktop);
+    void UpdateSnowTarget(const FrameInput& input);
     void PressMusicCard(POINT position);
     void DragMusicCard(POINT position);
     void ReleaseMusicCard(POINT position);
@@ -80,8 +82,12 @@ private:
     Callbacks callbacks_;
     HotspotWindow button_;
     HotspotWindow music_;
+    HotspotWindow snow_;
+    RECT buttonArea_{};
     RECT musicArea_{};
     bool musicTargetEnabled_ = false;
+    RECT snowArea_{};
+    bool snowTargetEnabled_ = false;
     std::optional<MediaCommand> pressedCommand_;
     Point grip_;  // From the corner of the card to the pointer.
     FramePacer pacer_;

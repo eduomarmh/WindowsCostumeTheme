@@ -36,6 +36,19 @@ void ParticlePool::Burst(Point position, int count) noexcept {
     }
 }
 
+void ParticlePool::Scatter(Point center, float radius, Point velocity, int count) noexcept {
+    for (int i = 0; i < count; ++i) {
+        const float angle = 6.2831853f * Random();
+        const float distance = std::sqrt(Random());
+        const Point out{std::cos(angle) * distance, std::sin(angle) * distance};
+        const float speed = 60.0f + 5.0f * radius;
+        Add({{center.x + out.x * radius, center.y + out.y * radius},
+             {velocity.x + out.x * speed, velocity.y + out.y * speed},
+             3.0f + 6.5f * Random() * Random(),
+             0.7f + 0.6f * Random()});
+    }
+}
+
 void ParticlePool::Advance(float seconds) noexcept {
     for (auto& particle : particles_) {
         particle.life = std::max(particle.life - seconds, 0.0f);

@@ -58,6 +58,7 @@ struct Settings {
     int musicTop = kDefaultMusicTop;
     bool winter = false;
     int snowfall = 60;
+    bool snowballs = true;
     bool showIconButton = true;
 
     int frameRate = 60;

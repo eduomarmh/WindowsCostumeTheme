@@ -43,10 +43,31 @@ public static class Shell {
         mouse_event(4, 0, 0, 0, UIntPtr.Zero);
     }
 
+    // Moves the pointer without a button.
+    public static void Glide(int x, int y, int toX, int toY, int steps) {
+        for (int i = 0; i <= steps; i++) {
+            SetCursorPos(x + (toX - x) * i / steps, y + (toY - y) * i / steps);
+            System.Threading.Thread.Sleep(15);
+        }
+    }
+
     public static string ClassOf(IntPtr window) {
         var name = new StringBuilder(128);
         GetClassName(window, name, name.Capacity);
         return name.ToString();
+    }
+
+    public static System.Collections.Generic.List<IntPtr> AllOnDesktop(string wanted) {
+        var found = new System.Collections.Generic.List<IntPtr>();
+        EnumWindows((window, _) => {
+            var name = ClassOf(window);
+            if (name == "Progman" || name == "WorkerW") EnumChildWindows(window, (child, __) => {
+                if (ClassOf(child) == wanted && IsWindowVisible(child)) found.Add(child);
+                return true;
+            }, IntPtr.Zero);
+            return true;
+        }, IntPtr.Zero);
+        return found;
     }
 
     public static IntPtr FindOnDesktop(string wanted, int minimumWidth = 0) {
@@ -92,7 +113,7 @@ if (-not (Select-String -Path $settings -Pattern '^display_name=.+' -Quiet)) {
 }
 Write-Host 'Opening the settings window leaves the settings untouched'
 
-Remove-Item $settings
+Set-Content -Path $settings -Value 'winter=1'
 (New-Object -ComObject Shell.Application).MinimizeAll()
 Start-Sleep -Seconds 2
 $process = Start-Process -FilePath $Executable -PassThru
@@ -166,6 +187,33 @@ try {
     $song.Kill()
     Start-Sleep -Seconds 3
     if ([Shell]::FindOnDesktop('CostumeThemeHotspot', 100) -ne [IntPtr]::Zero) { throw 'The music card is not hidden after the music' }
+    [Shell]::Click([int]($size.Width * 0.6), [int]($size.Height * 0.4))
+
+    # Snow above the taskbar rolls into a ball, which can be lifted.
+    $ground = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Bottom - 8
+    [Shell]::Glide([int]($size.Width * 0.05), $ground, [int]($size.Width * 0.30), $ground, 90)
+    [Shell]::Glide([int]($size.Width * 0.30), $ground, [int]($size.Width * 0.30), $ground - 300, 10)
+    Start-Sleep -Seconds 4
+    $ball = $null
+    for ($x = [int]($size.Width * 0.05); $x -lt $size.Width * 0.7 -and -not $ball; $x += 8) {
+        [Shell]::Glide($x, $ground - 60, $x, $ground - 4, 3)
+        Start-Sleep -Milliseconds 60
+        $found = New-Object Shell+Rect
+        foreach ($window in [Shell]::AllOnDesktop('CostumeThemeHotspot')) {
+            [void][Shell]::GetWindowRect($window, [ref] $found)
+            if ($found.Left -le $x -and $found.Right -ge $x -and $found.Bottom -ge $ground - 4) { $ball = $window; break }
+        }
+    }
+    if (-not $ball) { throw 'Rolling the snow did not make a ball' }
+    Write-Host "A snowball lies at $($found.Left), $($found.Top) and is $($found.Right - $found.Left) wide with its margin"
+    $x = [int](($found.Left + $found.Right) / 2)
+    $y = [int](($found.Top + $found.Bottom) / 2)
+    [Shell]::Drag($x, $y, 120, -200)
+    Start-Sleep -Seconds 3
+    [Shell]::Glide($x, $y - 60, $x, $y, 6)
+    Start-Sleep -Milliseconds 300
+    if ([Shell]::IsWindowVisible($ball)) { throw 'The snowball was not carried away' }
+    Write-Host 'The snowball was carried away'
     [Shell]::Click([int]($size.Width * 0.6), [int]($size.Height * 0.4))
 
     $cover = Start-Process powershell -WindowStyle Maximized -PassThru -ArgumentList '-NoProfile', '-Command', @'

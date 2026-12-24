@@ -10,7 +10,7 @@ namespace costume {
 // A few short-lived particles: clumps of snow that fall off a ledge, or sparks of a click.
 class ParticlePool {
 public:
-    static constexpr std::size_t kCapacity = 48;
+    static constexpr std::size_t kCapacity = 96;
 
     struct Particle {
         Point position;
@@ -25,6 +25,8 @@ public:
     void Drop(Point position, float direction, float amount) noexcept;
     // Throws sparks to all sides.
     void Burst(Point position, int count) noexcept;
+    // Breaks a lump of snow into pieces.
+    void Scatter(Point center, float radius, Point velocity, int count) noexcept;
     void Advance(float seconds) noexcept;
 
     bool Any() const noexcept;

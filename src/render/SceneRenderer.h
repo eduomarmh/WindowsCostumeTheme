@@ -9,6 +9,8 @@
 #include "render/SceneLayout.h"
 #include "render/ShapeBaker.h"
 #include "render/SnowField.h"
+#include "render/SnowLedge.h"
+#include "render/Snowballs.h"
 #include "render/TextOutliner.h"
 
 #include <array>
@@ -60,6 +62,7 @@ public:
 
     void SetWindowSnow(const std::vector<WindowSnow>& snow);
     bool Winter() const noexcept { return settings_.winter; }
+    Snowballs& Balls() noexcept { return balls_; }
 
     void Render(ID3D11RenderTargetView* target, const FrameInput& input);
 
@@ -70,19 +73,6 @@ private:
     struct WindowPile {
         WindowSnow snow;
         SnowField field;
-    };
-
-    // An edge that catches snow, from left to right.
-    struct SnowLedge {
-        std::array<Point, 6> points{};
-        std::size_t count = 0;
-        float depth = 0;
-        float amount = 1;
-        float seed = 0;
-        SnowField* field = nullptr;  // Icicles have none.
-        bool onCard = false;         // Drawn with the music card, above everything else.
-
-        float Height(float x) const noexcept;
     };
 
     struct Click {
@@ -115,6 +105,7 @@ private:
     void DrawParticles();
     void DrawFlakes(bool nearLayer);
     void DrawDrifts(const SnowLedge& ledge);
+    void DrawBodies();
     void DrawPool(const ParticlePool& pool, ID3D11PixelShader* shader, ID3D11BlendState* blend);
     void ReactToInput(const FrameInput& input, float seconds);
     void CollectLedges();
@@ -141,10 +132,10 @@ private:
     MusicCard music_;
 
     ComPtr<ID3D11VertexShader> sceneVertex_, particleVertex_, overlayVertex_;
-    ComPtr<ID3D11VertexShader> flakeVertex_, driftVertex_, icicleVertex_, poolVertex_;
+    ComPtr<ID3D11VertexShader> flakeVertex_, driftVertex_, icicleVertex_, poolVertex_, bodyVertex_;
     ComPtr<ID3D11PixelShader> scenePixel_, particlePixel_, neonPixel_, tracePixel_, orbitPixel_, panelPixel_;
-    ComPtr<ID3D11PixelShader> flakePixel_, driftPixel_, iciclePixel_, snowCapPixel_, sparkPixel_, coverPixel_, playerPixel_;
-    ComPtr<ID3D11Buffer> frameConstants_, quadConstants_, snowConstants_, poolConstants_, patchConstants_, playerConstants_;
+    ComPtr<ID3D11PixelShader> flakePixel_, driftPixel_, iciclePixel_, snowCapPixel_, sparkPixel_, coverPixel_, playerPixel_, bodyPixel_;
+    ComPtr<ID3D11Buffer> frameConstants_, quadConstants_, snowConstants_, poolConstants_, patchConstants_, playerConstants_, bodyConstants_;
     ComPtr<ID3D11BlendState> additive_, premultiplied_;
     ComPtr<ID3D11SamplerState> clampSampler_, mirrorSampler_;
     ComPtr<ID3D11RasterizerState> rasterizer_;
@@ -158,6 +149,7 @@ private:
     std::vector<SnowLedge> ledges_;
     SnowField nameSnow_, clockSnow_, buttonSnow_, railSnow_, musicSnow_;
     float musicSnowAmount_ = 0;
+    Snowballs balls_;
     SnowPatch letterSnow_;
     std::array<SnowField, crystal::kEdges.size()> crystalSnow_;
     ParticlePool clumps_{620.0f};

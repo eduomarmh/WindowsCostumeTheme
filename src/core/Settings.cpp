@@ -57,6 +57,7 @@ void VisitFields(Target& s, Visitor&& visit) {
     visit("music_top", s.musicTop, -kMusicPositionLimit, kMusicPositionLimit);
     visit("winter", s.winter, 0, 1);
     visit("snowfall", s.snowfall, 0, 100);
+    visit("snowballs", s.snowballs, 0, 1);
     visit("show_icon_button", s.showIconButton, 0, 1);
     visit("frame_rate", s.frameRate, kFrameRates.front(), kFrameRates.back());
     visit("pause_policy", s.pausePolicy, 0, 1);

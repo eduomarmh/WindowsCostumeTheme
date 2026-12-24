@@ -14,11 +14,9 @@ cbuffer Snow : register(b1)
 
 cbuffer Pool : register(b2)
 {
-    float4 particles[48];  // xy position, z radius, w opacity
+    float4 particles[96];  // xy position, z radius, w opacity
 };
 
-static const float3 kSnowLight = float3(0.90, 0.97, 1.00);
-static const float3 kSnowShade = float3(0.30, 0.45, 0.58);
 static const float  kIcicleCell = 19.0;
 
 float2 Corner(int index)

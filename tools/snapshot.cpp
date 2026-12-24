@@ -108,9 +108,30 @@ void Run(int argc, char** argv) {
         input.sound.bars[bar] = 0.25f + 0.7f * std::fabs(std::sin(x * 0.42f) * std::cos(x * 0.17f + 0.4f));
     }
 
+    // Shows what can be built from snow: balls of every size, both snowmen and a heap.
+    const auto buildSnowmen = [&scene] {
+        Snowballs& balls = scene.Balls();
+        const auto drop = [&balls](float x, std::initializer_list<float> radii) {
+            float height = 1300.0f;
+            for (const float radius : radii) {
+                balls.Add({x, height}, radius);
+                height -= 170.0f;
+            }
+        };
+        drop(560, {56, 42, 31});
+        drop(820, {50, 38});
+        drop(1010, {44});
+        drop(1120, {24});
+        drop(1300, {40, 40, 38, 50});
+        drop(1480, {14});
+    };
+
     float time = 0;
     for (int i = 5; i < argc; ++i) {
-        const float target = std::strtof(argv[i], nullptr);
+        if (std::string(argv[i]) == "snowmen") {
+            buildSnowmen();
+        }
+        const float target = std::max(std::strtof(argv[i], nullptr), time);
         // The scene clamps long steps, so time advances through frames that are never read back.
         while (time < target - 0.0005f) {
             const float step = std::min(target - time, 0.1f);

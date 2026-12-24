@@ -32,7 +32,7 @@ constexpr DWORD kUseDarkFrame = 20;
 constexpr DWORD kCaptionColor = 35;
 
 constexpr std::array kPageTitles{Str::NavGeneral, Str::NavIdentity, Str::NavAppearance, Str::NavEffects,
-                                 Str::NavPerformance, Str::NavAbout};
+                                 Str::NavWinter, Str::NavPerformance, Str::NavAbout};
 
 bool Contains(D2D1_RECT_F r, D2D1_POINT_2F p) {
     return p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom;
@@ -198,8 +198,12 @@ std::vector<Row> SettingsWindow::BuildRows() {
                          s.musicTop = kDefaultMusicTop;
                      });
                  }}},
+            };
+        case Page::Winter:
+            return {
                 {Str::WinterLabel, Str::WinterHint, Bind(&Settings::winter)},
                 {Str::SnowfallLabel, Str::SnowfallHint, Bind(&Settings::snowfall)},
+                {Str::SnowballsLabel, Str::SnowballsHint, Bind(&Settings::snowballs)},
             };
         case Page::Performance: {
             Choice frameRate;
@@ -323,6 +327,16 @@ void SettingsWindow::DrawPageIcon(Canvas& canvas, Page page, D2D1_POINT_2F c, Co
             canvas.Line({c.x - 8, c.y}, {c.x + 8, c.y}, color, kStroke);
             canvas.Line({c.x - 4, c.y - 4}, {c.x + 4, c.y + 4}, color, kStroke);
             canvas.Line({c.x - 4, c.y + 4}, {c.x + 4, c.y - 4}, color, kStroke);
+            break;
+        case Page::Winter:
+            // A snowflake of three crossed needles with a hexagon around the center.
+            for (int i = 0; i < 6; ++i) {
+                const float angle = 1.0471976f * static_cast<float>(i);
+                const float next = angle + 1.0471976f;
+                canvas.Line(c, {c.x + 8 * std::sin(angle), c.y - 8 * std::cos(angle)}, color, kStroke);
+                canvas.Line({c.x + 4 * std::sin(angle), c.y - 4 * std::cos(angle)},
+                            {c.x + 4 * std::sin(next), c.y - 4 * std::cos(next)}, color, 1.2f);
+            }
             break;
         case Page::Performance:
             canvas.Line({c.x - 6, c.y + 6}, {c.x - 6, c.y + 1}, color, 2.6f);

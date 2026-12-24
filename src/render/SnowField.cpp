@@ -56,6 +56,18 @@ float SnowField::Push(float from, float to, float length, float radius) noexcept
     return (removed - kept) * spacing;
 }
 
+float SnowField::Take(float position, float length, float radius, float share) noexcept {
+    const float spacing = length / static_cast<float>(kSamples - 1);
+    const float reach = std::max(radius, spacing * 1.5f);
+    float taken = 0.0f;
+    for (std::size_t i = 0; i < kSamples; ++i) {
+        const float part = levels_[i] * share * Falloff(std::fabs(static_cast<float>(i) * spacing - position), reach);
+        levels_[i] -= part;
+        taken += part;
+    }
+    return taken * spacing;
+}
+
 void SnowField::Settle(float seconds) noexcept {
     const float step = seconds / kRefillSeconds;
     for (float& level : levels_) {

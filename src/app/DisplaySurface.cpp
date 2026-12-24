@@ -29,7 +29,14 @@ DisplaySurface::DisplaySurface(const DisplayInfo& display, Callbacks callbacks)
       music_({nullptr, nullptr, [this](POINT position) { PressMusicCard(position); },
               [this](POINT position) { DragMusicCard(position); },
               [this](POINT position) { ReleaseMusicCard(position); }},
-             IDC_SIZEALL) {}
+             IDC_SIZEALL),
+      snow_({nullptr, nullptr, [this](POINT position) { window_.Scene()->Balls().Lift(ToArtwork(position)); },
+             [this](POINT position) { window_.Scene()->Balls().Carry(ToArtwork(position)); },
+             [this](POINT position) {
+                 // The last movement may be reported by the release alone.
+                 window_.Scene()->Balls().Carry(ToArtwork(position));
+                 window_.Scene()->Balls().Release();
+             }}) {}
 
 void DisplaySurface::RedrawIfIdle() noexcept {
     if (activity_ != Activity::Idle) {
@@ -49,6 +56,7 @@ bool DisplaySurface::StartOnDesktop(const DesktopHost& desktop, const Settings& 
     Begin(settings, iconsVisible, display_.taskbarHeight);
     PlaceButton(desktop, settings);
     AttachMusicCard(desktop);
+    AttachSnowTarget(desktop);
     return true;
 }
 
@@ -80,6 +88,7 @@ void DisplaySurface::PlaceButton(const DesktopHost& desktop, const Settings& set
     RECT area = window_.Scene()->ToPixels(layout::kIconButton);
     OffsetRect(&area, display_.bounds.left, display_.bounds.top);
     desktop.AttachOverlay(button_.Handle(), area);
+    buttonArea_ = area;
     button_.MakeInvisible();
 }
 
@@ -105,6 +114,40 @@ void DisplaySurface::UpdateMusicTarget() {
         musicTargetEnabled_ = enabled;
         musicArea_ = area;
         music_.Place(area, enabled);
+    }
+}
+
+void DisplaySurface::AttachSnowTarget(const DesktopHost& desktop) {
+    if (!snow_.Create()) {
+        return;
+    }
+    desktop.AttachOverlay(snow_.Handle(), display_.bounds);
+    snow_.MakeInvisible();
+    snow_.Place(display_.bounds, false);
+}
+
+// Balls can lie anywhere, so one mouse target follows the ball below the pointer. Icons keep every other click.
+void DisplaySurface::UpdateSnowTarget(const FrameInput& input) {
+    const auto& balls = window_.Scene()->Balls();
+    if (!snow_.Handle() || balls.Carrying()) {
+        return;
+    }
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    const bool taken = (musicTargetEnabled_ && PtInRect(&musicArea_, cursor)) ||
+                       (button_.Handle() && PtInRect(&buttonArea_, cursor));
+    const SnowBody* body = input.pointerOnDesktop && !taken ? balls.LiftableAt(ToArtwork(cursor)) : nullptr;
+    RECT area = snowArea_;
+    if (body) {
+        constexpr float kMargin = 12.0f;
+        area = window_.Scene()->ToPixels(body->Bounds().Inflated(kMargin));
+        OffsetRect(&area, display_.bounds.left, display_.bounds.top);
+    }
+    const bool enabled = body != nullptr;
+    if (enabled != snowTargetEnabled_ || (enabled && !EqualRect(&area, &snowArea_))) {
+        snowTargetEnabled_ = enabled;
+        snowArea_ = area;
+        snow_.Place(area, enabled);
     }
 }
 
@@ -282,6 +325,7 @@ void DisplaySurface::Draw(float deltaSeconds, bool still, const SoundLevels& sou
     SettleSnowOnWindows(input.sinceLastFrame);
     window_.RenderFrame(input, pacer_.SyncInterval());
     UpdateMusicTarget();
+    UpdateSnowTarget(input);
 }
 
 }  // namespace costume
