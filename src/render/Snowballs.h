@@ -27,6 +27,7 @@ struct SnowBody {
     bool alive = false;
     bool grounded = false;
     bool pushed = false;
+    bool toppled = false;  // Collapses with the next step.
 
     bool IsHeap() const noexcept { return balls == 0; }
     Point Center(std::size_t ball) const noexcept;
@@ -55,15 +56,21 @@ public:
     bool Any() const noexcept;
     const std::array<SnowBody, kCapacity>& All() const noexcept { return bodies_; }
 
-    // Balls and snowmen can be lifted, a heap is too loose.
+    // The ball or snowman that the pointer can take hold of. A heap is too loose.
     const SnowBody* LiftableAt(Point position) const noexcept;
+    // Lifts a ball. A snowman gives away its uppermost ball, and collapses when a lower one is pulled out.
     bool Lift(Point position) noexcept;
     void Carry(Point position) noexcept;
     void Release() noexcept;
-    bool Carrying() const noexcept { return held_ != nullptr; }
+    bool Carrying() const noexcept { return held_ != nullptr || pulled_ != nullptr; }
 
 private:
     enum class Contact { None, Pushing, Passing };
+
+    struct Grip {
+        std::size_t body;
+        std::size_t ball;
+    };
 
     struct Frame {
         std::span<const SnowLedge> ledges;
@@ -83,10 +90,12 @@ private:
     void Burst(SnowBody& body, ParticlePool& powder) noexcept;
     void ShapeHeap(SnowBody& heap, float seconds) noexcept;
     SnowBody* FreeSlot() noexcept;
+    std::optional<Grip> GripAt(Point position) const noexcept;
 
     std::array<SnowBody, kCapacity> bodies_{};
     std::array<Contact, kCapacity> contacts_{};
     SnowBody* held_ = nullptr;
+    SnowBody* pulled_ = nullptr;  // A snowman that is held by one of its lower balls.
     Point grip_;    // From the pointer to the base of the carried body.
     Point target_;
     std::optional<Point> pointer_;

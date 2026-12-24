@@ -258,6 +258,38 @@ void BallsAreLiftedAndDropped() {
     CHECK(winter.Alive().empty());
 }
 
+void SnowmenAreTakenApartFromTheTop() {
+    Winter winter;
+    const SnowBody whole = winter.Stack({50, 38, 28})[0];
+    CHECK(winter.balls.Lift(whole.Center(2)));
+    winter.balls.Carry({whole.base.x + 300, whole.Center(2).y});
+    winter.Run(0.5f);
+    winter.balls.Release();
+    winter.Run(1.5f);
+    CHECK(winter.Alive().size() == 2);
+    for (const auto& body : winter.Alive()) {
+        CHECK(body.balls == (body.radii[0] > 40.0f ? 2u : 1u));
+    }
+
+    // Letting go of the head at once puts it back.
+    const SnowBody again = winter.Stack({50, 38, 28})[0];
+    CHECK(winter.balls.Lift(again.Center(2)));
+    winter.balls.Release();
+    winter.Run(1.0f);
+    CHECK(winter.Alive().size() == 1 && winter.Alive()[0].balls == 3);
+
+    // A click on a lower ball does nothing, but pulling it brings everything down.
+    CHECK(winter.balls.Lift(again.Center(0)));
+    winter.balls.Release();
+    winter.Run(0.5f);
+    CHECK(winter.Alive()[0].balls == 3);
+    CHECK(winter.balls.Lift(again.Center(1)));
+    winter.balls.Carry({again.base.x + 40, again.Center(1).y});
+    winter.Run(0.5f);
+    CHECK(winter.Alive().size() == 1 && winter.Alive()[0].IsHeap());
+    CHECK(!winter.balls.Carrying());
+}
+
 void ManyBallsStayInOrder() {
     Winter winter;
     for (int i = 0; i < 400; ++i) {
@@ -362,6 +394,7 @@ int main() {
     BallsStackIntoSnowmenAndHeaps();
     BallsPushBreakAndBurst();
     BallsAreLiftedAndDropped();
+    SnowmenAreTakenApartFromTheTop();
     ManyBallsStayInOrder();
     SettingsSurviveRoundTrip();
     DamagedSettingsFallBack();
