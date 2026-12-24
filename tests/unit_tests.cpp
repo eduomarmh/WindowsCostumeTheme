@@ -140,7 +140,7 @@ struct Winter {
 
     void Run(float seconds) {
         for (float time = 0; time < seconds; time += 1.0f / 60.0f) {
-            balls.Advance(1.0f / 60.0f, ledges, 1.0f, {0, 0, 2752, 1000}, pointer, powder);
+            balls.Advance(1.0f / 60.0f, ledges, 1.0f, {0, 0, 2752, 1000}, pointer, false, powder);
         }
     }
 
@@ -155,8 +155,7 @@ struct Winter {
         while ((to - pointer.x) * step > 0.0f) {
             const float previous = pointer.x;
             pointer.x += step;
-            balls.Advance(kFrame, ledges, 1.0f, {0, 0, 2752, 1000}, pointer, powder);
-            balls.Gather(ledges[0], previous, pointer.x, 1.0f);
+            balls.Advance(kFrame, ledges, 1.0f, {0, 0, 2752, 1000}, pointer, false, powder);
             field.Push(previous, pointer.x, 2752, 34.0f);
         }
         pointer = {pointer.x, 0};
@@ -186,7 +185,7 @@ void RolledSnowBecomesAGrowingBall() {
     const float early = winter.Alive()[0].radii[0];
     winter.Sweep(winter.Alive()[0].base.x - 60, 1700, 500);
     CHECK(winter.Alive().size() == 1);
-    CHECK(winter.Alive()[0].radii[0] > early * 1.4f);
+    CHECK(winter.Alive()[0].radii[0] > early && winter.Alive()[0].radii[0] > 50.0f);
     CHECK(winter.Alive()[0].radii[0] <= Snowballs::kLargest);
     winter.Run(6.0f);
     CHECK(winter.Alive()[0].velocity.x == 0.0f && winter.Alive()[0].grounded);
@@ -217,6 +216,45 @@ void BallsStackIntoSnowmenAndHeaps() {
     CHECK(winter.Alive().empty());
 }
 
+// Moves like a hand: uneven speed, and up and down by far more than a small ball is high.
+void AnUnsteadyHandKeepsItsBall() {
+    for (const float speed : {250.0f, 700.0f, 1800.0f, 4000.0f}) {
+        Winter winter;
+        winter.pointer = {300, 960};
+        winter.Run(0.05f);
+        float formedAt = 0.0f;
+        float largestStep = 0.0f;
+        float lastStep = 0.0f;
+        float lastBall = 0.0f;
+        for (int frame = 0; winter.pointer.x < 2300.0f; ++frame) {
+            const float time = static_cast<float>(frame) / 60.0f;
+            winter.pointer.x += std::round(speed / 60.0f * (1.0f + 0.35f * std::sin(time * 9.0f)) + (frame % 3 == 0 ? 2.0f : -1.0f));
+            winter.pointer.y = 965.0f + 22.0f * std::sin(time * 13.0f);
+            winter.balls.Advance(1.0f / 60.0f, winter.ledges, 0.2f, {0, 0, 2752, 1000}, winter.pointer, false, winter.powder);
+            const auto alive = winter.Alive();
+            if (alive.empty()) {
+                continue;
+            }
+            CHECK(alive.size() == 1);
+            const float x = alive[0].base.x;
+            if (formedAt == 0.0f) {
+                formedAt = winter.pointer.x;
+            } else {
+                CHECK(x > winter.pointer.x);
+                if (winter.pointer.x > formedAt + 300.0f) {
+                    largestStep = std::max(largestStep, std::fabs(x - lastBall - lastStep));
+                }
+                lastStep = x - lastBall;
+            }
+            lastBall = x;
+        }
+        CHECK(formedAt > 0.0f && formedAt < 300.0f + 100.0f + speed / 30.0f);
+        CHECK(winter.Alive().size() == 1 && winter.Alive()[0].radii[0] > 45.0f);
+        // The ball moves more evenly than the hand.
+        CHECK(largestStep < 3.0f + speed / 60.0f * 0.2f);
+    }
+}
+
 void BallsPushBreakAndBurst() {
     const auto meet = [](float first, float second, float speed) {
         Winter winter;
@@ -225,12 +263,39 @@ void BallsPushBreakAndBurst() {
         winter.Run(1.0f);
         return winter.Alive();
     };
-    const auto pushed = meet(40, 40, 500);
-    CHECK(pushed.size() == 2 && pushed[1].base.x > 1100.0f);
-    CHECK(pushed.size() == 2 && pushed[1].base.x - pushed[0].base.x >= pushed[0].radii[0] + pushed[1].radii[0] - 1.0f);
+    for (const float speed : {500.0f, 1100.0f}) {
+        const auto pushed = meet(40, 40, speed);
+        CHECK(pushed.size() == 2 && pushed[1].base.x > 1100.0f);
+        CHECK(pushed.size() == 2 && pushed[1].base.x - pushed[0].base.x >= pushed[0].radii[0] + pushed[1].radii[0] - 1.0f);
+    }
     CHECK(meet(40, 40, 1600).empty());
-    const auto broken = meet(18, 50, 1600);
+    const auto broken = meet(18, 50, 1700);
     CHECK(broken.size() == 1 && broken[0].radii[0] >= 50.0f);
+}
+
+void OnlyAThrowBringsASnowmanDown() {
+    const auto hit = [](float speed) {
+        Winter winter;
+        winter.Stack({50, 40, 30});
+        winter.balls.Add({1300, 1000}, 46)->velocity.x = speed;
+        winter.Run(1.5f);
+        const auto alive = winter.Alive();
+        return std::any_of(alive.begin(), alive.end(), [](const SnowBody& body) { return body.IsHeap(); });
+    };
+    CHECK(!hit(400) && !hit(900) && !hit(1500));
+    CHECK(hit(2050));
+
+    // Pushing with the mouse never does, however fast.
+    Winter winter;
+    winter.Stack({50, 40, 30});
+    winter.Sweep(700, 1700, 2600);
+    winter.Run(1.0f);
+    const auto alive = winter.Alive();
+    CHECK(std::any_of(alive.begin(), alive.end(), [](const SnowBody& body) { return body.balls == 3; }));
+
+    // A slightly larger ball on top is still a snowman, with the larger one below.
+    const auto close = winter.Stack({40, 48});
+    CHECK(close.size() == 1 && close[0].balls == 2 && close[0].radii[0] == 48.0f);
 }
 
 void BallsAreLiftedAndDropped() {
@@ -392,7 +457,9 @@ int main() {
     RolledSnowBecomesAGrowingBall();
     SmallMovementsDoNotMakeBalls();
     BallsStackIntoSnowmenAndHeaps();
+    AnUnsteadyHandKeepsItsBall();
     BallsPushBreakAndBurst();
+    OnlyAThrowBringsASnowmanDown();
     BallsAreLiftedAndDropped();
     SnowmenAreTakenApartFromTheTop();
     ManyBallsStayInOrder();

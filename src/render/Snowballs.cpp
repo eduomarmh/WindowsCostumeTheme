@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <numeric>
 #include <utility>
 
@@ -16,24 +17,34 @@ constexpr int kMostSteps = 12;
 constexpr float kGravity = 2600.0f;
 constexpr float kFallLimit = 1700.0f;
 constexpr float kThrowLimit = 2100.0f;
-constexpr float kPushLimit = 1700.0f;
-constexpr float kFriction = 1.1f;
-constexpr float kRollingLoss = 70.0f;
+constexpr float kPushLimit = 1500.0f;
+constexpr float kFriction = 1.0f;
+constexpr float kRollingLoss = 220.0f;
 constexpr float kStickToSlope = 12.0f;
 constexpr float kStepUp = 14.0f;
 
 constexpr float kPointerRadius = 10.0f;
-constexpr float kPointerMargin = 6.0f;
+constexpr float kPointerMargin = 10.0f;
+constexpr float kPointerEase = 22.0f;    // Evens out the uneven steps of a mouse.
+constexpr float kPushEase = 60.0f;
+constexpr float kPushHeight = 64.0f;     // Even a small ball can be pushed from this high above the ground.
+constexpr float kPushDepth = 40.0f;      // And from this far below it.
+constexpr float kSlowApproach = 130.0f;  // A pointer this slow wants to take the ball, not to roll it.
+constexpr float kFastestPointer = 9000.0f;
 
 constexpr float kBounce = 0.35f;
-constexpr float kBreakSpeed = 1150.0f;
+// A brisk push stays well below these speeds. Only a throw is strong enough to bring down a snowman.
+constexpr float kBurstSpeed = 1350.0f;
+constexpr float kToppleSpeed = 1500.0f;
 constexpr float kSimilarSize = 0.75f;
-constexpr float kSnowmanFit = 1.08f;   // How much larger an upper ball may be.
+constexpr float kSnowmanFit = 1.35f;   // How much larger an upper ball may be.
 constexpr float kBallOverlap = 0.84f;  // Stacked balls sink into each other.
 constexpr float kSnowmanWeight = 5.0f;
 
-constexpr float kGatherArea = 1500.0f;
-constexpr float kGatherSeconds = 0.5f;  // Snow that is not pushed on falls apart.
+constexpr float kGatherLength = 70.0f;
+constexpr float kThinSnow = 0.7f;      // Share of a full layer that a ball finds even in light snow.
+constexpr float kTrackSnow = 0.3f;     // What is left for it on its own track.
+constexpr float kSnowPacking = 1.5f;
 constexpr float kLargestHeap = 230.0f;
 constexpr float kHeapSlimness = 2.7f;
 constexpr float kHeapFill = 0.62f;     // Share of its box that a heap covers.
@@ -111,7 +122,7 @@ SnowBody* Snowballs::Add(Point base, float radius) noexcept {
         body->alive = true;
         body->settled = 0.0f;
         body->seed = static_cast<float>(made_++ % 97);
-        contacts_[static_cast<std::size_t>(body - bodies_.data())] = Contact::None;
+        contacts_[static_cast<std::size_t>(body - bodies_.data())] = {};
     }
     return body;
 }
@@ -129,33 +140,52 @@ bool Snowballs::Any() const noexcept {
     return std::any_of(bodies_.begin(), bodies_.end(), [](const SnowBody& body) { return body.alive; });
 }
 
-void Snowballs::Gather(const SnowLedge& ledge, float from, float to, float snowShare) noexcept {
-    const float travel = to - from;
-    if (!ledge.solid || !ledge.field || held_ || std::fabs(travel) < 1.0f) {
+// A pointer that sweeps along a ledge gathers snow until there is enough for a ball.
+void Snowballs::Gather(const Frame& frame, Point from, Point to) noexcept {
+    const float travel = to.x - from.x;
+    const SnowLedge* ground = nullptr;
+    for (const auto& ledge : frame.ledges) {
+        if (ledge.solid && ledge.field && to.x > ledge.Left() && to.x < ledge.Left() + ledge.Length()) {
+            const float above = ledge.Height(to.x) - to.y;
+            if (above > -kPushDepth && above < kPushHeight) {
+                ground = &ledge;
+            }
+        }
+    }
+    if (!ground || std::fabs(to.y - from.y) > kPushHeight) {
+        gathered_ = 0.0f;
         return;
     }
-    // Snow goes to the ball that is already on the way.
-    const float x = ledge.Left() + to;
-    for (const auto& body : bodies_) {
-        const float ahead = (body.base.x - x) * (travel > 0 ? 1.0f : -1.0f);
-        if (body.alive && std::fabs(body.base.y - ledge.Height(x)) < 60.0f && ahead > -20.0f &&
-            ahead < body.Bounds().width / 2 + 90.0f) {
-            gathered_ = 0.0f;
-            return;
-        }
+    if (std::fabs(travel) < std::fabs(to.y - from.y)) {
+        return;
     }
     if (gathered_ * travel < 0.0f) {
         gathered_ = 0.0f;
     }
-    gathered_ += travel * ledge.depth * ledge.amount * snowShare;
-    if (std::fabs(gathered_) < kGatherArea) {
+    gathered_ += travel;
+    if (std::fabs(gathered_) < kGatherLength) {
         return;
     }
     gathered_ = 0.0f;
-    const float start = to + (travel > 0 ? 1.0f : -1.0f) * (kSmallest + kPointerRadius);
-    if (start > 0.0f && start < ledge.Length() && ledge.field->At(start, ledge.Length()) > 0.25f) {
-        ledge.field->Take(start, ledge.Length(), 30.0f, 0.8f);
-        Add({ledge.Left() + start, ledge.Height(ledge.Left() + start)}, kSmallest);
+
+    const float side = travel > 0.0f ? 1.0f : -1.0f;
+    const float x = to.x + side * (kSmallest + kPointerRadius);
+    const float surface = ground->Height(x);
+    // Snow goes to the ball that is already on the way.
+    const bool taken = std::any_of(bodies_.begin(), bodies_.end(), [&](const SnowBody& body) {
+        const float ahead = (body.base.x - to.x) * side;
+        const bool rolling = contacts_[static_cast<std::size_t>(&body - bodies_.data())].push == side;
+        const bool close = ahead > -20.0f && ahead < body.Bounds().width / 2 + 90.0f;
+        return body.alive && std::fabs(body.base.y - surface) < kPushHeight && (rolling || close);
+    });
+    if (taken || x < ground->Left() || x > ground->Left() + ground->Length()) {
+        return;
+    }
+    ground->field->Take(x - ground->Left(), ground->Length(), 30.0f, 0.8f);
+    if (SnowBody* ball = Add({x, surface}, kSmallest)) {
+        ball->velocity.x = std::clamp(pointerSpeed_.x, -kPushLimit, kPushLimit);
+        ball->grounded = true;
+        contacts_[static_cast<std::size_t>(ball - bodies_.data())].push = side;
     }
 }
 
@@ -165,7 +195,7 @@ std::optional<Snowballs::Grip> Snowballs::GripAt(Point position) const noexcept 
     for (std::size_t i = 0; i < kCapacity; ++i) {
         const SnowBody& body = bodies_[i];
         // A ball that is being rolled moves too fast to be caught on purpose.
-        if (!body.alive || (contacts_[i] == Contact::Pushing && std::fabs(body.velocity.x) > 60.0f)) {
+        if (!body.alive || (contacts_[i].push != 0.0f && std::fabs(body.velocity.x) > 60.0f)) {
             continue;
         }
         for (std::size_t ball = 0; ball < body.balls; ++ball) {
@@ -206,7 +236,7 @@ bool Snowballs::Lift(Point position) noexcept {
         body->radii[grip->ball] = 0.0f;
         --body->balls;
         head->settled = 1.0f;
-        contacts_[grip->body] = Contact::Passing;
+        contacts_[grip->body] = {0.0f, true};
         body = head;
     }
     held_ = body;
@@ -237,31 +267,37 @@ void Snowballs::Release() noexcept {
         held_->base = target_;
         held_->velocity = {held_->velocity.x * share, held_->velocity.y * share};
         // The pointer is still inside. It must leave before it can push.
-        contacts_[static_cast<std::size_t>(held_ - bodies_.data())] = Contact::Passing;
+        contacts_[static_cast<std::size_t>(held_ - bodies_.data())] = {0.0f, true};
         held_ = nullptr;
     }
 }
 
 void Snowballs::Advance(float seconds, std::span<const SnowLedge> ledges, float snowShare, const Box& area,
-                        std::optional<Point> pointer, ParticlePool& powder) noexcept {
+                        std::optional<Point> pointer, bool reaching, ParticlePool& powder) noexcept {
     const auto previous = std::exchange(pointer_, pointer);
-    gathered_ *= std::exp(-seconds / kGatherSeconds);
-    if (seconds <= 0.0f || !Any()) {
+    if (seconds <= 0.0f) {
         return;
     }
-    const Frame frame{ledges, snowShare, area, powder};
-    const int steps = std::clamp(static_cast<int>(std::ceil(seconds / kLongestStep)), 1, kMostSteps);
-    const float step = seconds / static_cast<float>(steps);
+    const Frame frame{ledges, std::max(snowShare, kThinSnow), area, powder};
     const bool moving = pointer && previous;
     const Point travel = moving ? Point{pointer->x - previous->x, pointer->y - previous->y} : Point{};
-    const Point speed{travel.x / seconds, travel.y / seconds};
-    for (int i = 1; i <= steps; ++i) {
+    // A jump means that the pointer was somewhere else in between.
+    const bool jumped = std::hypot(travel.x, travel.y) > kFastestPointer * std::max(seconds, 0.016f);
+    const float ease = 1.0f - std::exp(-seconds * kPointerEase);
+    const Point speed = jumped ? Point{} : Point{travel.x / seconds, travel.y / seconds};
+    pointerSpeed_ = {pointerSpeed_.x + (speed.x - pointerSpeed_.x) * ease,
+                     pointerSpeed_.y + (speed.y - pointerSpeed_.y) * ease};
+    reaching_ = reaching;
+
+    const int steps = std::clamp(static_cast<int>(std::ceil(seconds / kLongestStep)), 1, kMostSteps);
+    const float step = seconds / static_cast<float>(steps);
+    for (int i = 1; i <= steps && Any(); ++i) {
         std::optional<Point> at;
-        if (moving) {
+        if (moving && !jumped) {
             const float t = static_cast<float>(i) / static_cast<float>(steps);
             at = Point{previous->x + travel.x * t, previous->y + travel.y * t};
         }
-        Step(frame, step, at, speed);
+        Step(frame, step, at);
     }
     for (auto& body : bodies_) {
         if (body.alive && body.balls > 1) {
@@ -269,9 +305,15 @@ void Snowballs::Advance(float seconds, std::span<const SnowLedge> ledges, float 
             body.look += (goal - body.look) * (1.0f - std::exp(-seconds * 6.0f));
         }
     }
+    // Last, so that a new ball starts in front of the place that the pointer has reached.
+    if (moving && !jumped && !reaching && !Carrying()) {
+        Gather(frame, *previous, *pointer);
+    } else {
+        gathered_ = 0.0f;
+    }
 }
 
-void Snowballs::Step(const Frame& frame, float seconds, std::optional<Point> pointer, Point pointerSpeed) noexcept {
+void Snowballs::Step(const Frame& frame, float seconds, std::optional<Point> pointer) noexcept {
     for (std::size_t i = 0; i < kCapacity; ++i) {
         SnowBody& body = bodies_[i];
         if (!body.alive) {
@@ -284,7 +326,7 @@ void Snowballs::Step(const Frame& frame, float seconds, std::optional<Point> poi
         body.settled = std::min(body.settled + seconds * 2.2f, 1.0f);
         body.pushed = false;
         if (&body == held_) {
-            const float follow = 1.0f - std::exp(-seconds * 30.0f);
+            const float follow = 1.0f - std::exp(-seconds * 45.0f);
             const Point move{(target_.x - body.base.x) * follow, (target_.y - body.base.y) * follow};
             body.base = {body.base.x + move.x, body.base.y + move.y};
             body.velocity = {move.x / seconds, move.y / seconds};
@@ -293,9 +335,9 @@ void Snowballs::Step(const Frame& frame, float seconds, std::optional<Point> poi
         const Point previous = body.base;
         if (pointer && !held_) {
             if (body.IsHeap()) {
-                DigHeap(body, seconds, *pointer, pointerSpeed, frame.powder);
+                DigHeap(body, seconds, *pointer, frame.powder);
             } else if (body.balls == 1) {
-                PushWithPointer(i, seconds, *pointer, pointerSpeed);
+                PushWithPointer(i, seconds, *pointer);
             }
         }
         Fall(frame, body, seconds, previous);
@@ -312,46 +354,49 @@ void Snowballs::Step(const Frame& frame, float seconds, std::optional<Point> poi
     }
 }
 
-// The pointer rolls a ball when it comes from the side. From above it rests on the ball, ready to lift it.
-void Snowballs::PushWithPointer(std::size_t index, float seconds, Point pointer, Point pointerSpeed) noexcept {
+// The pointer works like a shovel: once it has hold of a ball from the side, the ball stays in front of it, even when
+// the hand moves up and down a little. From above, or slowly, the pointer rests on the ball and can lift it.
+void Snowballs::PushWithPointer(std::size_t index, float seconds, Point pointer) noexcept {
     SnowBody& body = bodies_[index];
     Contact& contact = contacts_[index];
-    const Point center = body.Center(0);
-    const Point offset{center.x - pointer.x, center.y - pointer.y};
-    const float reach = body.radii[0] + kPointerRadius;
-    const float distance = std::hypot(offset.x, offset.y);
-    if (distance > reach + kPointerMargin) {
-        contact = Contact::None;
+    const float radius = body.radii[0];
+    const float reach = radius + kPointerRadius;
+    const float offset = body.base.x - pointer.x;
+    const float height = body.base.y - pointer.y;
+    // While pushing, a ball that was overtaken still counts as touched.
+    const float away = contact.push != 0.0f ? offset * contact.push : std::fabs(offset);
+    if (away > reach + kPointerMargin || height < -kPushDepth - kPointerMargin ||
+        height > std::max(2.0f * reach, kPushHeight) + kPointerMargin) {
+        contact = {};
         return;
     }
-    if (distance >= reach) {
+    if (away > reach) {
         return;
     }
-    if (contact == Contact::None) {
-        const bool sideways = std::fabs(pointerSpeed.x) > std::fabs(pointerSpeed.y);
-        const bool beside = offset.y < body.radii[0] * 0.55f;
-        contact = sideways && beside && offset.x * pointerSpeed.x > 0.0f ? Contact::Pushing : Contact::Passing;
+    if (contact.push == 0.0f && !contact.resting && !reaching_) {
+        const bool sideways = std::fabs(pointerSpeed_.x) > std::fabs(pointerSpeed_.y);
+        const bool low = height < std::max(radius * 1.3f, kPushHeight);
+        const bool brisk = std::fabs(pointerSpeed_.x) > kSlowApproach && offset * pointerSpeed_.x > 0.0f;
+        if (sideways && low && brisk) {
+            contact.push = std::copysign(1.0f, offset);
+        } else {
+            contact.resting = true;
+        }
     }
-    if (contact != Contact::Pushing || offset.x * pointerSpeed.x <= 0.0f) {
+    if (contact.push == 0.0f) {
         return;
     }
-    const float side = offset.x > 0.0f ? 1.0f : -1.0f;
-    const float wanted = pointer.x + side * std::sqrt(std::max(reach * reach - offset.y * offset.y, 0.0f)) - center.x;
-    const float limit = kPushLimit * seconds;
-    body.base.x += std::clamp(wanted, -limit, limit);
-    body.velocity.x = std::clamp(pointerSpeed.x, -kPushLimit, kPushLimit);
+    const float eased = (reach - away) * (1.0f - std::exp(-seconds * kPushEase));
+    // However fast the pointer is, it never gets past the ball.
+    body.base.x += contact.push * std::max(eased, reach * 0.35f - away);
+    body.velocity.x = std::clamp(pointerSpeed_.x, -kPushLimit, kPushLimit);
     body.pushed = true;
-    // A pointer that is faster than the ball slips past it.
-    if (std::fabs(wanted) > limit && std::fabs(offset.x) < reach * 0.2f) {
-        contact = Contact::Passing;
-    }
 }
 
-void Snowballs::DigHeap(SnowBody& heap, float seconds, Point pointer, Point pointerSpeed,
-                        ParticlePool& powder) noexcept {
-    const float speed = std::hypot(pointerSpeed.x, pointerSpeed.y);
+void Snowballs::DigHeap(SnowBody& heap, float seconds, Point pointer, ParticlePool& powder) noexcept {
+    const float speed = std::hypot(pointerSpeed_.x, pointerSpeed_.y);
     const float surface = heap.base.y - HeapHeight(heap, pointer.x);
-    if (speed < 30.0f || std::fabs(pointer.x - heap.base.x) > heap.width / 2 || pointer.y < surface ||
+    if (reaching_ || speed < 30.0f || std::fabs(pointer.x - heap.base.x) > heap.width / 2 || pointer.y < surface ||
         pointer.y > heap.base.y) {
         return;
     }
@@ -363,7 +408,7 @@ void Snowballs::DigHeap(SnowBody& heap, float seconds, Point pointer, Point poin
         return;
     }
     dug_ = 0.0f;
-    const float side = pointerSpeed.x >= 0.0f ? 1.0f : -1.0f;
+    const float side = pointerSpeed_.x >= 0.0f ? 1.0f : -1.0f;
     powder.Scatter(pointer, 14.0f, {side * 90.0f, -120.0f}, 6);
     // What is dug out rolls away as a new ball, outside of the heap so it is not swallowed at once.
     const Point start{heap.base.x + side * (heap.width / 2 + kDugRadius), heap.base.y};
@@ -444,7 +489,8 @@ void Snowballs::Fall(const Frame& frame, SnowBody& body, float seconds, Point pr
             const float reach = std::max(body.radii[0] * 0.6f, 12.0f);
             const float share = std::min(std::fabs(travelled) / reach, 1.0f) * 0.7f;
             const float taken = ground->field->Take(body.base.x - ground->Left(), length, reach, share);
-            const float picked = taken * ground->depth * ground->amount * frame.snowShare;
+            const float snow = std::max(taken, kTrackSnow * std::fabs(travelled));
+            const float picked = snow * ground->depth * frame.snowShare * kSnowPacking;
             body.radii[0] = std::min(RadiusOf(Area(body.radii[0]) + picked), kLargest);
         }
     }
@@ -492,37 +538,34 @@ void Snowballs::Collide(SnowBody& a, SnowBody& b, ParticlePool& powder) noexcept
     SnowBody& upper = bAbove ? b : a;
     SnowBody& lower = bAbove ? a : b;
     const bool onTop = (bAbove ? ballA : ballB) + 1 == lower.balls && (bAbove ? ballB : ballA) == 0;
-    if (std::fabs(normal.y) > 0.6f && onTop && !upper.grounded && upper.velocity.y >= 0.0f) {
+    if (std::fabs(normal.y) > 0.35f && onTop && !upper.grounded && upper.velocity.y >= 0.0f) {
         Stack(lower, upper, powder);
         return;
     }
 
     const float side = normal.x >= 0.0f ? 1.0f : -1.0f;
     const float closing = (a.velocity.x - b.velocity.x) * side;
-    if (closing > kBreakSpeed) {
-        const float sizeA = Volume(a);
-        const float sizeB = Volume(b);
-        const float ratio = std::sqrt(std::min(sizeA, sizeB) / std::max(sizeA, sizeB));
-        SnowBody& small = sizeA < sizeB ? a : b;
+    if (a.balls == 1 && b.balls == 1 && closing > kBurstSpeed) {
+        SnowBody& small = a.radii[0] < b.radii[0] ? a : b;
         SnowBody& large = &small == &a ? b : a;
-        if (a.balls == 1 && b.balls == 1 && ratio > kSimilarSize) {
-            Burst(a, powder);
-            Burst(b, powder);
-            return;
-        }
-        if (small.balls == 1 && (large.balls == 1 || small.radii[0] < large.radii[0] * 0.6f)) {
+        if (small.radii[0] > large.radii[0] * kSimilarSize) {
+            Burst(large, powder);
+        } else {
             large.settled = std::min(large.settled, 0.4f);
-            large.velocity.x += small.velocity.x * Volume(small) / Weight(large);
-            Burst(small, powder);
+            large.velocity.x += small.velocity.x * Volume(small) / Volume(large);
+        }
+        Burst(small, powder);
+        return;
+    }
+    if ((a.balls > 1) != (b.balls > 1) && !a.pushed && !b.pushed) {
+        SnowBody& snowman = a.balls > 1 ? a : b;
+        SnowBody& ball = &snowman == &a ? b : a;
+        if (closing * std::min(ball.radii[0] / snowman.radii[0], 1.0f) > kToppleSpeed) {
+            const float volume = Volume(snowman) + Volume(ball);
+            ball.alive = false;
+            Collapse(snowman, volume, powder);
             return;
         }
-        // A hard hit brings a snowman down, together with whatever hit it.
-        SnowBody& target = a.balls > 1 ? a : b;
-        SnowBody& ball = &target == &a ? b : a;
-        const float volume = Volume(target) + Volume(ball);
-        ball.alive = false;
-        Collapse(target, volume, powder);
-        return;
     }
 
     // Everything stands on the ground, so bodies only give way to the side.
@@ -546,6 +589,7 @@ void Snowballs::Stack(SnowBody& lower, SnowBody& upper, ParticlePool& powder) no
     std::array<float, 6> radii{};
     const auto middle = std::copy_n(lower.radii.begin(), lower.balls, radii.begin());
     const auto end = std::copy_n(upper.radii.begin(), upper.balls, middle);
+    // Balls of nearly the same size are allowed in any order and settle with the largest one below.
     const bool fits = std::adjacent_find(radii.begin(), end, [](float below, float above) {
                           return above > below * kSnowmanFit;
                       }) == end;
@@ -558,7 +602,8 @@ void Snowballs::Stack(SnowBody& lower, SnowBody& upper, ParticlePool& powder) no
     }
     powder.Scatter({lower.base.x, lower.Center(lower.balls - 1).y - lower.radii[lower.balls - 1]}, 12.0f,
                    {0.0f, -60.0f}, 5);
-    std::copy_n(radii.begin(), balls, lower.radii.begin());
+    std::copy_n(radii.begin(), lower.radii.size(), lower.radii.begin());
+    std::sort(lower.radii.begin(), lower.radii.end(), std::greater<>());
     lower.balls = balls;
     lower.velocity.x = 0.0f;
     lower.turn = 0.0f;

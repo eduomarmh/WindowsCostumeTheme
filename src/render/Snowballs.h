@@ -36,20 +36,19 @@ struct SnowBody {
 
 // Rolling snow with the pointer makes balls that grow, push each other and stack up.
 //
-// Two or three balls, each no larger than the one below, become a snowman. Any other stack collapses into a heap.
-// Balls of similar size burst when they meet at speed, and a small ball breaks on a much larger one.
+// Two or three balls, none much larger than the one below, become a snowman. Any other stack collapses into a heap.
+// Balls of similar size burst when they meet at speed, and a small ball breaks on a much larger one. A snowman only
+// falls when a heavy ball is thrown at it.
 class Snowballs {
 public:
     static constexpr std::size_t kCapacity = 14;
-    static constexpr float kSmallest = 13.0f;
+    static constexpr float kSmallest = 18.0f;
     static constexpr float kLargest = 62.0f;
 
-    // snowShare is the part of the full snow depth that lies on the ledges. Without a pointer nothing is pushed.
+    // snowShare is the part of the full snow depth that lies on the ledges. Without a pointer nothing is pushed. A pointer
+    // that is reaching has left the desktop for the taskbar: it keeps the ball it has, but starts nothing new.
     void Advance(float seconds, std::span<const SnowLedge> ledges, float snowShare, const Box& area,
-                 std::optional<Point> pointer, ParticlePool& powder) noexcept;
-
-    // Reports snow that the pointer moved along a ledge. Enough of it turns into a ball in front of the pointer.
-    void Gather(const SnowLedge& ledge, float from, float to, float snowShare) noexcept;
+                 std::optional<Point> pointer, bool reaching, ParticlePool& powder) noexcept;
 
     SnowBody* Add(Point base, float radius) noexcept;
     void Clear() noexcept;
@@ -65,7 +64,10 @@ public:
     bool Carrying() const noexcept { return held_ != nullptr || pulled_ != nullptr; }
 
 private:
-    enum class Contact { None, Pushing, Passing };
+    struct Contact {
+        float push = 0;        // -1 or 1 while the pointer rolls the body to that side.
+        bool resting = false;  // The pointer is above the body without pushing.
+    };
 
     struct Grip {
         std::size_t body;
@@ -79,11 +81,11 @@ private:
         ParticlePool& powder;
     };
 
-    void Step(const Frame& frame, float seconds, std::optional<Point> pointer, Point pointerSpeed) noexcept;
-    void PushWithPointer(std::size_t index, float seconds, Point pointer, Point pointerSpeed) noexcept;
-    void DigHeap(SnowBody& heap, float seconds, Point pointer, Point pointerSpeed, ParticlePool& powder) noexcept;
+    void Step(const Frame& frame, float seconds, std::optional<Point> pointer) noexcept;
+    void Gather(const Frame& frame, Point from, Point to) noexcept;
+    void PushWithPointer(std::size_t index, float seconds, Point pointer) noexcept;
+    void DigHeap(SnowBody& heap, float seconds, Point pointer, ParticlePool& powder) noexcept;
     void Fall(const Frame& frame, SnowBody& body, float seconds, Point previous) noexcept;
-    void Roll(const Frame& frame, SnowBody& body, float travelled) noexcept;
     void Collide(SnowBody& a, SnowBody& b, ParticlePool& powder) noexcept;
     void Stack(SnowBody& lower, SnowBody& upper, ParticlePool& powder) noexcept;
     void Collapse(SnowBody& body, float volume, ParticlePool& powder) noexcept;
@@ -99,7 +101,9 @@ private:
     Point grip_;    // From the pointer to the base of the carried body.
     Point target_;
     std::optional<Point> pointer_;
-    float gathered_ = 0;
+    Point pointerSpeed_;  // Eased.
+    bool reaching_ = false;
+    float gathered_ = 0;  // Length of the current sweep.
     float dug_ = 0;
     unsigned made_ = 0;
 };

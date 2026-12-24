@@ -4,12 +4,14 @@
 #include "desktop/AppWindows.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace costume {
 namespace {
 
 constexpr int kRelaxedFrameRate = 30;
+constexpr ULONGLONG kPlayMs = 3000;  // After the last movement above the desktop.
 
 constexpr std::size_t kMaxSnowyWindows = 8;
 constexpr float kWindowSnowSeconds = 90.0f;
@@ -147,6 +149,10 @@ void DisplaySurface::UpdateSnowTarget(const FrameInput& input) {
         OffsetRect(&area, display_.bounds.left, display_.bounds.top);
     }
     const bool enabled = body != nullptr;
+    // Moving a window costs more than a frame, so a rolling ball keeps its target until the pointer reaches the edge.
+    if (enabled && snowTargetEnabled_ && PtInRect(&snowArea_, cursor) && std::fabs(body->velocity.x) > 1.0f) {
+        return;
+    }
     if (enabled != snowTargetEnabled_ || (enabled && !EqualRect(&area, &snowArea_))) {
         snowTargetEnabled_ = enabled;
         snowArea_ = area;
@@ -247,8 +253,17 @@ void DisplaySurface::SetRelaxed(bool relaxed) {
     }
 }
 
+// Whatever follows the pointer needs every frame, no matter which window has the focus.
+void DisplaySurface::FollowPlay() {
+    const bool playing = lastPlayed_ != 0 && GetTickCount64() - lastPlayed_ < kPlayMs;
+    if (playing_ != playing) {
+        playing_ = playing;
+        ConfigurePacer();
+    }
+}
+
 void DisplaySurface::ConfigurePacer() {
-    pacer_.Configure(display_.refreshRate, relaxed_ ? std::min(frameRate_, kRelaxedFrameRate) : frameRate_);
+    pacer_.Configure(display_.refreshRate, relaxed_ && !playing_ ? std::min(frameRate_, kRelaxedFrameRate) : frameRate_);
 }
 
 void DisplaySurface::FindSnowLedges() {
@@ -302,6 +317,11 @@ void DisplaySurface::ReadPointer(FrameInput& input) {
     }
     const HWND below = GetAncestor(WindowFromPoint(cursor), GA_ROOT);
     input.pointerOnDesktop = below == window_.Handle() || DesktopHost::IsDesktopWindow(below);
+    input.pointerOnTaskbar = DesktopHost::IsTaskbar(below);
+    if (input.pointerOnDesktop && (cursor.x != lastCursor_.x || cursor.y != lastCursor_.y)) {
+        lastPlayed_ = GetTickCount64();
+    }
+    lastCursor_ = cursor;
 
     // The low bit reports a click that was shorter than a frame.
     const SHORT state = PrimaryButtonState();
@@ -320,6 +340,7 @@ void DisplaySurface::Draw(float deltaSeconds, bool still, const SoundLevels& sou
     input.still = still;
     input.sound = sound;
     ReadPointer(input);
+    FollowPlay();
 
     // Snow keeps settling while the wallpaper is paused.
     const ULONGLONG tick = GetTickCount64();

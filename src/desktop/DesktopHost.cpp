@@ -97,4 +97,8 @@ bool DesktopHost::IsDesktopWindow(HWND window) noexcept {
     return window && (HasClass(window, L"Progman") || HasClass(window, L"WorkerW"));
 }
 
+bool DesktopHost::IsTaskbar(HWND window) noexcept {
+    return window && (HasClass(window, L"Shell_TrayWnd") || HasClass(window, L"Shell_SecondaryTrayWnd"));
+}
+
 }  // namespace costume

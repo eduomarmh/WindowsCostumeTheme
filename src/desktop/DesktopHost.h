@@ -21,6 +21,7 @@ public:
     HWND IconView() const noexcept { return iconView_; }
 
     static bool IsDesktopWindow(HWND window) noexcept;
+    static bool IsTaskbar(HWND window) noexcept;
 
 private:
     HWND progman_ = nullptr;

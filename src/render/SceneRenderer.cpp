@@ -577,7 +577,8 @@ void SceneRenderer::BrushSnow(const FrameInput& input, float seconds) {
         balls_.Clear();
     }
     balls_.Advance(seconds, ledges_, SnowShare(), VisibleArea(),
-                   input.pointerOnDesktop ? std::optional(pointer_) : std::nullopt, clumps_);
+                   input.pointerOnDesktop || input.pointerOnTaskbar ? std::optional(pointer_) : std::nullopt,
+                   input.pointerOnTaskbar, clumps_);
 
     const Point pointer = pointer_;
     const auto previous = std::exchange(lastPointer_, pointer);
@@ -616,9 +617,6 @@ void SceneRenderer::BrushSnow(const FrameInput& input, float seconds) {
             }
         }
         if (entered && length > 1.0f) {
-            if (settings_.snowballs && input.pointerOnDesktop) {
-                balls_.Gather(ledge, *entered, leaves, SnowShare());
-            }
             const float fallen = ledge.field->Push(*entered, leaves, length, kBrushRadius) * ledge.amount * snowCover_;
             clumps_.Drop({left + leaves, ledge.Height(left + leaves)}, step.x / distance, fallen);
         }

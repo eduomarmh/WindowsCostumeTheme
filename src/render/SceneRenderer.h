@@ -35,6 +35,7 @@ struct FrameInput {
     bool still = false;  // The frame stays on screen, so animations that lead to a final state are completed.
     float sinceLastFrame = 0;  // Real time, including pauses.
     bool pointerOnDesktop = false;  // No other window is below the pointer.
+    bool pointerOnTaskbar = false;
     bool clicked = false;
     SoundLevels sound;
 };

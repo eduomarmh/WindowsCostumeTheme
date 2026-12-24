@@ -63,6 +63,7 @@ private:
 
     void Begin(const Settings& settings, bool iconsVisible, int taskbarHeight);
     void ConfigurePacer();
+    void FollowPlay();
     void SettleSnowOnWindows(float seconds);
     void RedrawIfIdle() noexcept;
     void AttachMusicCard(const DesktopHost& desktop);
@@ -95,6 +96,9 @@ private:
     ULONGLONG lastDraw_ = 0;
     int frameRate_ = 0;
     bool relaxed_ = false;
+    bool playing_ = false;
+    ULONGLONG lastPlayed_ = 0;
+    POINT lastCursor_{};
     bool buttonDown_ = false;
     Activity activity_ = Activity::Suspended;
 };
