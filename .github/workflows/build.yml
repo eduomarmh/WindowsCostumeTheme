@@ -9,6 +9,9 @@ permissions:
 
 jobs:
   windows:
+    strategy:
+      fail-fast: false
+      matrix: {n: [1, 2, 3, 4]}
     runs-on: windows-2025
     timeout-minutes: 20
     steps:

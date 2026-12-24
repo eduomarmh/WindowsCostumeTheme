@@ -209,7 +209,13 @@ try {
     Write-Host "A snowball lies at $($found.Left), $($found.Top) and is $($found.Right - $found.Left) wide with its margin"
     $x = [int](($found.Left + $found.Right) / 2)
     $y = [int](($found.Top + $found.Bottom) / 2)
+<<<<<<< HEAD
     Add-Content (Join-Path $env:TEMP 'dbg.txt') 'DBG MARK'
+=======
+    # From above, because a pointer that comes from the side rolls the ball away.
+    [Shell]::Glide($x, $y - 150, $x, $y, 10)
+    Start-Sleep -Milliseconds 500
+>>>>>>> main
     [Shell]::Drag($x, $y, 120, -200)
     Start-Sleep -Seconds 3
     $all = Get-Content (Join-Path $env:TEMP 'dbg.txt'); $m = [array]::IndexOf($all, 'DBG MARK'); $all[($m-12)..($m+110)] | Write-Host
