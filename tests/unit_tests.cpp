@@ -222,6 +222,10 @@ void AnUnsteadyHandKeepsItsBall() {
         Winter winter;
         winter.pointer = {300, 960};
         winter.Run(0.05f);
+        const bool calm = speed < 1000.0f;
+        if (!calm) {
+            winter.balls.Add({400, 1000}, 20);
+        }
         float formedAt = 0.0f;
         float largestStep = 0.0f;
         float lastStep = 0.0f;
@@ -229,7 +233,7 @@ void AnUnsteadyHandKeepsItsBall() {
         for (int frame = 0; winter.pointer.x < 2300.0f; ++frame) {
             const float time = static_cast<float>(frame) / 60.0f;
             winter.pointer.x += std::round(speed / 60.0f * (1.0f + 0.35f * std::sin(time * 9.0f)) + (frame % 3 == 0 ? 2.0f : -1.0f));
-            winter.pointer.y = 965.0f + 22.0f * std::sin(time * 13.0f);
+            winter.pointer.y = 965.0f + 22.0f * std::sin(time * std::min(speed / 50.0f, 13.0f));
             winter.balls.Advance(1.0f / 60.0f, winter.ledges, 0.2f, {0, 0, 2752, 1000}, winter.pointer, false, winter.powder);
             const auto alive = winter.Alive();
             if (alive.empty()) {
@@ -248,11 +252,48 @@ void AnUnsteadyHandKeepsItsBall() {
             }
             lastBall = x;
         }
-        CHECK(formedAt > 0.0f && formedAt < 300.0f + 100.0f + speed / 30.0f);
+        CHECK(!calm || (formedAt > 0.0f && formedAt < 300.0f + 240.0f));
         CHECK(winter.Alive().size() == 1 && winter.Alive()[0].radii[0] > 45.0f);
         // The ball moves more evenly than the hand.
         CHECK(largestStep < 3.0f + speed / 60.0f * 0.2f);
     }
+}
+
+void RestlessMovementsOnlyBrushTheSnow() {
+    constexpr float kFrame = 1.0f / 60.0f;
+    for (const float speed : {900.0f, 2000.0f, 5000.0f}) {
+        for (const float width : {120.0f, 300.0f, 700.0f}) {
+            Winter winter;
+            winter.pointer = {1300, 970};
+            float side = 1.0f;
+            // The first stroke of a scribble looks like a calm sweep unless it is short or quick.
+            if (speed < 1500.0f && width > 200.0f) {
+                continue;
+            }
+            for (int frame = 0; frame < 600; ++frame) {
+                const Point previous = winter.pointer;
+                if (std::fabs(winter.pointer.x + side * speed * kFrame - 1300.0f) > width / 2) {
+                    side = -side;
+                }
+                winter.pointer.x += side * speed * kFrame;
+                winter.pointer.y = 970.0f + 35.0f * std::sin(static_cast<float>(frame) * 0.31f);
+                winter.balls.Advance(kFrame, winter.ledges, 1.0f, {0, 0, 2752, 1000}, winter.pointer, false, winter.powder);
+                winter.field.Push(previous.x, winter.pointer.x, 2752, 34.0f);
+            }
+            CHECK(winter.Alive().empty());
+            CHECK(winter.field.At(1300, 2752) < 0.3f);
+        }
+    }
+}
+
+void SmallBallsMeltWhenTheyAreLeftAlone() {
+    Winter winter;
+    winter.balls.Add({800, 1000}, 20);
+    winter.balls.Add({1400, 1000}, 45);
+    winter.Run(8.0f);
+    CHECK(winter.Alive().size() == 2);
+    winter.Run(10.0f);
+    CHECK(winter.Alive().size() == 1 && winter.Alive()[0].radii[0] >= 45.0f);
 }
 
 void BallsPushBreakAndBurst() {
@@ -497,6 +538,8 @@ int main() {
     SmallMovementsDoNotMakeBalls();
     BallsStackIntoSnowmenAndHeaps();
     AnUnsteadyHandKeepsItsBall();
+    RestlessMovementsOnlyBrushTheSnow();
+    SmallBallsMeltWhenTheyAreLeftAlone();
     BallsPushBreakAndBurst();
     OnlyAThrowBringsASnowmanDown();
     BallsAreLiftedAndDropped();

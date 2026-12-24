@@ -41,7 +41,14 @@ constexpr float kSnowmanFit = 1.35f;   // How much larger an upper ball may be.
 constexpr float kBallOverlap = 0.84f;  // Stacked balls sink into each other.
 constexpr float kSnowmanWeight = 5.0f;
 
-constexpr float kGatherLength = 70.0f;
+// Only a calm sweep to one side makes a ball. Quick or restless movements just brush the snow away.
+constexpr float kGatherLength = 200.0f;
+constexpr float kGatherSpeed = 1500.0f;
+constexpr float kGatherSlope = 0.7f;   // How much the hand may move up and down along the way.
+constexpr float kRestlessSeconds = 0.6f;
+constexpr float kStrayRadius = 28.0f;  // Smaller balls melt when nobody plays with them.
+constexpr float kStraySeconds = 12.0f;
+constexpr float kStrayMelting = 9.0f;
 constexpr float kThinSnow = 0.7f;      // Share of a full layer that a ball finds even in light snow.
 constexpr float kTrackSnow = 0.3f;     // What is left for it on its own track.
 constexpr float kSnowPacking = 1.5f;
@@ -146,8 +153,9 @@ bool Snowballs::Any() const noexcept {
 }
 
 // A pointer that sweeps along a ledge gathers snow until there is enough for a ball.
-void Snowballs::Gather(const Frame& frame, Point from, Point to) noexcept {
+void Snowballs::Gather(const Frame& frame, float seconds, Point from, Point to) noexcept {
     const float travel = to.x - from.x;
+    restless_ = std::max(restless_ - seconds, 0.0f);
     const SnowLedge* ground = nullptr;
     for (const auto& ledge : frame.ledges) {
         if (ledge.solid && ledge.field && to.x > ledge.Left() && to.x < ledge.Left() + ledge.Length()) {
@@ -159,19 +167,30 @@ void Snowballs::Gather(const Frame& frame, Point from, Point to) noexcept {
     }
     if (!ground || std::fabs(to.y - from.y) > kPushHeight) {
         gathered_ = 0.0f;
+        climbed_ = 0.0f;
         return;
     }
-    if (std::fabs(travel) < std::fabs(to.y - from.y)) {
-        return;
+    const bool turned = gathered_ * travel < 0.0f;
+    if (turned || std::hypot(pointerSpeed_.x, pointerSpeed_.y) > kGatherSpeed) {
+        restless_ = kRestlessSeconds;
     }
-    if (gathered_ * travel < 0.0f) {
-        gathered_ = 0.0f;
+    if (restless_ > 0.0f) {
+        // Keeps the direction, so the next turn is noticed as well.
+        gathered_ = travel != 0.0f ? std::copysign(0.01f, travel) : gathered_;
+        climbed_ = 0.0f;
+        return;
     }
     gathered_ += travel;
+    climbed_ += std::fabs(to.y - from.y);
     if (std::fabs(gathered_) < kGatherLength) {
         return;
     }
+    const bool calm = climbed_ < std::fabs(gathered_) * kGatherSlope;
     gathered_ = 0.0f;
+    climbed_ = 0.0f;
+    if (!calm) {
+        return;
+    }
 
     const float side = travel > 0.0f ? 1.0f : -1.0f;
     const float x = to.x + side * (kSmallest + kPointerRadius);
@@ -316,7 +335,9 @@ void Snowballs::Advance(float seconds, std::span<const SnowLedge> ledges, float 
                      pointerSpeed_.y + (speed.y - pointerSpeed_.y) * ease};
     reaching_ = reaching;
 
-    const int steps = std::clamp(static_cast<int>(std::ceil(seconds / kLongestStep)), 1, kMostSteps);
+    // A quick pointer takes more steps, otherwise it would jump over a small ball.
+    const float fineness = std::max(seconds / kLongestStep, jumped ? 0.0f : std::fabs(travel.x) / kPointerRadius);
+    const int steps = std::clamp(static_cast<int>(std::ceil(fineness)), 1, kMostSteps);
     const float step = seconds / static_cast<float>(steps);
     for (int i = 1; i <= steps && Any(); ++i) {
         std::optional<Point> at;
@@ -334,9 +355,10 @@ void Snowballs::Advance(float seconds, std::span<const SnowLedge> ledges, float 
     }
     // Last, so that a new ball starts in front of the place that the pointer has reached.
     if (moving && !jumped && !reaching && !Carrying()) {
-        Gather(frame, *previous, *pointer);
+        Gather(frame, seconds, *previous, *pointer);
     } else {
         gathered_ = 0.0f;
+        climbed_ = 0.0f;
     }
 }
 
@@ -353,6 +375,7 @@ void Snowballs::Step(const Frame& frame, float seconds, std::optional<Point> poi
         body.settled = std::min(body.settled + seconds * 2.2f, 1.0f);
         body.pushed = false;
         if (&body == held_) {
+            body.age = 0.0f;
             const float follow = 1.0f - std::exp(-seconds * 45.0f);
             const Point move{(target_.x - body.base.x) * follow, (target_.y - body.base.y) * follow};
             body.base = {body.base.x + move.x, body.base.y + move.y};
@@ -368,6 +391,12 @@ void Snowballs::Step(const Frame& frame, float seconds, std::optional<Point> poi
             }
         }
         Fall(frame, body, seconds, previous);
+        if (body.pushed) {
+            body.age = 0.0f;
+        } else if (body.balls == 1 && body.radii[0] < kStrayRadius && body.age > kStraySeconds) {
+            body.radii[0] -= kStrayMelting * seconds;
+            body.alive = body.alive && body.radii[0] > 3.0f;
+        }
         if (body.IsHeap()) {
             ShapeHeap(body, seconds);
         }

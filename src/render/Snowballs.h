@@ -34,7 +34,7 @@ struct SnowBody {
     Box Bounds() const noexcept;
 };
 
-// Rolling snow with the pointer makes balls that grow, push each other and stack up.
+// Rolling snow with a calm sweep of the pointer makes balls that grow, push each other and stack up.
 //
 // Two or three balls, none much larger than the one below, become a snowman. Any other stack collapses into a heap.
 // Balls of similar size burst when they meet at speed, and a small ball breaks on a much larger one. A snowman only
@@ -83,7 +83,7 @@ private:
     };
 
     void Step(const Frame& frame, float seconds, std::optional<Point> pointer) noexcept;
-    void Gather(const Frame& frame, Point from, Point to) noexcept;
+    void Gather(const Frame& frame, float seconds, Point from, Point to) noexcept;
     void PushWithPointer(std::size_t index, float seconds, Point pointer) noexcept;
     void Dig(const Frame& frame, SnowBody& heap, float seconds, Point pointer) noexcept;
     void Fall(const Frame& frame, SnowBody& body, float seconds, Point previous) noexcept;
@@ -106,6 +106,8 @@ private:
     Point pointerSpeed_;  // Eased.
     bool reaching_ = false;
     float gathered_ = 0;  // Length of the current sweep.
+    float climbed_ = 0;   // Up and down during the sweep.
+    float restless_ = 0;  // Seconds until a sweep counts again.
     float dug_ = 0;  // Snow from a heap that is not a ball yet.
     unsigned made_ = 0;
 };
