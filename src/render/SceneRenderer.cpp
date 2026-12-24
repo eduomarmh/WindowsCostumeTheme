@@ -663,7 +663,7 @@ void SceneRenderer::DrawBodies() {
     for (std::size_t i = 0; i < order.size(); ++i) {
         const SnowBody& body = *order[i];
         auto& out = constants.bodies[i];
-        out = {body.base.x, body.base.y, body.turn, body.look, {}, static_cast<float>(body.balls), body.settled,
+        out = {body.base.x, body.base.y, body.IsSnowman() ? body.Lean() : body.turn, body.look, {}, static_cast<float>(body.balls), body.settled,
                body.alive ? opacity : 0.0f, body.seed, body.grounded ? 1.0f : 0.0f};
         if (body.IsHeap()) {
             out.shape[0] = body.width;

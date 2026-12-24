@@ -39,7 +39,8 @@ constexpr float kToppleSpeed = 1500.0f;
 constexpr float kSimilarSize = 0.75f;
 constexpr float kSnowmanFit = 1.35f;   // How much larger an upper ball may be.
 constexpr float kBallOverlap = 0.84f;  // Stacked balls sink into each other.
-constexpr float kSnowmanWeight = 5.0f;
+constexpr float kSwingSpeed = 24.0f;
+constexpr float kSwingFade = 3.2f;
 
 // Only a calm sweep to one side makes a ball. Quick or restless movements just brush the snow away.
 constexpr float kGatherLength = 200.0f;
@@ -73,8 +74,6 @@ float Volume(const SnowBody& body) {
                                            [](float sum, float radius) { return sum + Area(radius); });
 }
 
-float Weight(const SnowBody& body) { return Volume(body) * (body.balls > 1 ? kSnowmanWeight : 1.0f); }
-
 float HeapHeight(const SnowBody& heap, float x) {
     const float t = std::clamp(std::fabs(x - heap.base.x) / std::max(heap.width * 0.5f, 1.0f), 0.0f, 1.0f);
     return heap.height * (1.0f - t * t);
@@ -98,6 +97,10 @@ Point SnowBody::Center(std::size_t ball) const noexcept {
         y -= (radii[i - 1] + radii[i]) * kBallOverlap;
     }
     return {base.x, y};
+}
+
+float SnowBody::Lean() const noexcept {
+    return swing * std::exp(-kSwingFade * swingAge) * std::sin(kSwingSpeed * swingAge);
 }
 
 Box SnowBody::Bounds() const noexcept {
@@ -374,6 +377,8 @@ void Snowballs::Step(const Frame& frame, float seconds, std::optional<Point> poi
         }
         body.settled = std::min(body.settled + seconds * 2.2f, 1.0f);
         body.pushed = false;
+        body.blocked = false;
+        body.swingAge += seconds;
         if (&body == held_) {
             body.age = 0.0f;
             const float follow = 1.0f - std::exp(-seconds * 45.0f);
@@ -401,10 +406,13 @@ void Snowballs::Step(const Frame& frame, float seconds, std::optional<Point> poi
             ShapeHeap(body, seconds);
         }
     }
-    for (std::size_t i = 0; i < kCapacity; ++i) {
-        for (std::size_t j = i + 1; j < kCapacity; ++j) {
-            if (bodies_[i].alive && bodies_[j].alive && &bodies_[i] != held_ && &bodies_[j] != held_) {
-                Collide(bodies_[i], bodies_[j], frame.powder);
+    // The second round passes a stop on to the balls behind.
+    for (int round = 0; round < 2; ++round) {
+        for (std::size_t i = 0; i < kCapacity; ++i) {
+            for (std::size_t j = i + 1; j < kCapacity; ++j) {
+                if (bodies_[i].alive && bodies_[j].alive && &bodies_[i] != held_ && &bodies_[j] != held_) {
+                    Collide(bodies_[i], bodies_[j], frame.powder);
+                }
             }
         }
     }
@@ -632,8 +640,8 @@ void Snowballs::Collide(SnowBody& a, SnowBody& b, ParticlePool& powder) noexcept
         Burst(small, powder);
         return;
     }
-    if ((a.balls > 1) != (b.balls > 1) && !a.pushed && !b.pushed) {
-        SnowBody& snowman = a.balls > 1 ? a : b;
+    if (a.IsSnowman() != b.IsSnowman() && !a.pushed && !b.pushed) {
+        SnowBody& snowman = a.IsSnowman() ? a : b;
         SnowBody& ball = &snowman == &a ? b : a;
         if (closing * std::min(ball.radii[0] / snowman.radii[0], 1.0f) > kToppleSpeed) {
             const float volume = Volume(snowman) + Volume(ball);
@@ -647,9 +655,18 @@ void Snowballs::Collide(SnowBody& a, SnowBody& b, ParticlePool& powder) noexcept
     const float reach = a.radii[ballA] + b.radii[ballB];
     const float rise = gap * normal.y;
     const float across = std::sqrt(std::max(reach * reach - rise * rise, 0.0f)) - std::fabs(gap * normal.x);
+    const bool fixedA = a.IsSnowman() || a.blocked;
+    const bool fixedB = b.IsSnowman() || b.blocked;
+    if (fixedA != fixedB) {
+        SnowBody& ball = fixedA ? b : a;
+        const float away = fixedA ? side : -side;
+        ball.base.x += away * across;
+        StopAt(fixedA ? a : b, ball, away, closing, powder);
+        return;
+    }
     constexpr float kPushedWeight = 40.0f;
-    const float weightA = Weight(a) * (a.pushed ? kPushedWeight : 1.0f);
-    const float weightB = Weight(b) * (b.pushed ? kPushedWeight : 1.0f);
+    const float weightA = Volume(a) * (a.pushed ? kPushedWeight : 1.0f);
+    const float weightB = Volume(b) * (b.pushed ? kPushedWeight : 1.0f);
     const float shareA = weightB / (weightA + weightB);
     a.base.x -= side * across * shareA;
     b.base.x += side * across * (1.0f - shareA);
@@ -657,6 +674,30 @@ void Snowballs::Collide(SnowBody& a, SnowBody& b, ParticlePool& powder) noexcept
         const float impulse = closing * (1.0f + kBounce);
         a.velocity.x -= side * impulse * shareA;
         b.velocity.x += side * impulse * (1.0f - shareA);
+    }
+}
+
+// A snowman stays where it was built. The pointer loses the ball there, so it cannot be squeezed through.
+void Snowballs::StopAt(SnowBody& obstacle, SnowBody& ball, float side, float closing, ParticlePool& powder) noexcept {
+    ball.blocked = true;
+    ball.pushed = false;
+    restless_ = kRestlessSeconds;
+    contacts_[static_cast<std::size_t>(&ball - bodies_.data())] = {0.0f, true};
+    if (closing <= 0.0f) {
+        return;
+    }
+    ball.velocity.x = side * closing * kBounce;
+    constexpr float kGentle = 60.0f;
+    if (!obstacle.IsSnowman() || closing < kGentle) {
+        return;
+    }
+    const float strength = std::clamp(closing / 1100.0f, 0.25f, 1.0f);
+    if (strength > std::fabs(obstacle.swing) * std::exp(-kSwingFade * obstacle.swingAge)) {
+        obstacle.swing = -side * strength;
+        obstacle.swingAge = 0.0f;
+        const Box bounds = obstacle.Bounds();
+        powder.Scatter({obstacle.base.x, bounds.top + bounds.height * 0.3f}, bounds.width * 0.4f, {0.0f, -30.0f},
+                       static_cast<int>(strength * 8.0f));
     }
 }
 
@@ -681,6 +722,7 @@ void Snowballs::Stack(SnowBody& lower, SnowBody& upper, ParticlePool& powder) no
     std::sort(lower.radii.begin(), lower.radii.end(), std::greater<>());
     lower.balls = balls;
     lower.velocity.x = 0.0f;
+    lower.swing = 0.0f;
     lower.turn = 0.0f;
     lower.settled = 0.0f;
     lower.age = 0.0f;

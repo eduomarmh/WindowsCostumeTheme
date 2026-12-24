@@ -21,15 +21,21 @@ struct SnowBody {
     float width = 0, height = 0;   // Of a heap, as it is drawn.
     float turn = 0;                // Rolling angle of a single ball.
     float look = 0;                // -1..1, where a snowman looks.
+    float swing = 0;               // Strength and direction of the last knock against a snowman.
+    float swingAge = 0;
     float settled = 1;             // 0..1, recovers after a change of shape.
     float seed = 0;
     float age = 0;
     bool alive = false;
     bool grounded = false;
     bool pushed = false;
+    bool blocked = false;  // A snowman is in the way.
     bool toppled = false;  // Collapses with the next step.
 
     bool IsHeap() const noexcept { return balls == 0; }
+    bool IsSnowman() const noexcept { return balls > 1; }
+    // How far a snowman leans right now, -1..1.
+    float Lean() const noexcept;
     Point Center(std::size_t ball) const noexcept;
     Box Bounds() const noexcept;
 };
@@ -37,8 +43,8 @@ struct SnowBody {
 // Rolling snow with a calm sweep of the pointer makes balls that grow, push each other and stack up.
 //
 // Two or three balls, none much larger than the one below, become a snowman. Any other stack collapses into a heap.
-// Balls of similar size burst when they meet at speed, and a small ball breaks on a much larger one. A snowman only
-// falls when a heavy ball is thrown at it.
+// Balls of similar size burst when they meet at speed, and a small ball breaks on a much larger one. A snowman
+// never moves: it stops a ball and shakes, or falls when a heavy ball is thrown at it.
 class Snowballs {
 public:
     static constexpr std::size_t kCapacity = 14;
@@ -88,6 +94,7 @@ private:
     void Dig(const Frame& frame, SnowBody& heap, float seconds, Point pointer) noexcept;
     void Fall(const Frame& frame, SnowBody& body, float seconds, Point previous) noexcept;
     void Collide(SnowBody& a, SnowBody& b, ParticlePool& powder) noexcept;
+    void StopAt(SnowBody& obstacle, SnowBody& ball, float side, float closing, ParticlePool& powder) noexcept;
     void Stack(SnowBody& lower, SnowBody& upper, ParticlePool& powder) noexcept;
     void Collapse(SnowBody& body, float volume, ParticlePool& powder) noexcept;
     void Burst(SnowBody& body, ParticlePool& powder) noexcept;

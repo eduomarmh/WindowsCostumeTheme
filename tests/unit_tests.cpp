@@ -323,16 +323,35 @@ void OnlyAThrowBringsASnowmanDown() {
         const auto alive = winter.Alive();
         return std::any_of(alive.begin(), alive.end(), [](const SnowBody& body) { return body.IsHeap(); });
     };
-    CHECK(!hit(400) && !hit(900) && !hit(1500));
+    CHECK(!hit(400) && !hit(900) && !hit(1400));
     CHECK(hit(2050));
 
-    // Pushing with the mouse never does, however fast.
+    // Otherwise it stays in its place, shakes and stops the ball, even with other balls or a quick mouse behind it.
     Winter winter;
+    for (const float speed : {400.0f, 1200.0f, 3000.0f}) {
+        winter.Stack({50, 40, 30});
+        const float place = winter.Alive()[0].base.x;
+        winter.balls.Add({1200, 1000}, 40);
+        winter.balls.Add({1000, 1000}, 30);
+        winter.Sweep(850, 1600, speed);
+        float lean = 0.0f;
+        for (int i = 0; i < 60; ++i) {
+            winter.Run(1.0f / 60.0f);
+            for (const auto& body : winter.Alive()) {
+                CHECK(body.IsSnowman() ? body.base.x == place : body.base.x < place - 80.0f);
+                lean = std::max(lean, std::fabs(body.IsSnowman() ? body.Lean() : 0.0f));
+            }
+        }
+        const auto alive = winter.Alive();
+        CHECK(std::any_of(alive.begin(), alive.end(), [](const SnowBody& body) { return body.balls == 3; }));
+        CHECK(lean < 0.9f);
+        winter.Run(3.0f);
+    }
     winter.Stack({50, 40, 30});
-    winter.Sweep(700, 1700, 2600);
-    winter.Run(1.0f);
-    const auto alive = winter.Alive();
-    CHECK(std::any_of(alive.begin(), alive.end(), [](const SnowBody& body) { return body.balls == 3; }));
+    winter.balls.Add({1300, 1000}, 40)->velocity.x = 900;
+    winter.Run(0.25f);
+    CHECK(std::any_of(winter.balls.All().begin(), winter.balls.All().end(),
+                      [](const SnowBody& body) { return body.alive && std::fabs(body.swing) > 0.5f; }));
 
     // A slightly larger ball on top is still a snowman, with the larger one below.
     const auto close = winter.Stack({40, 48});

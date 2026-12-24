@@ -2,7 +2,7 @@
 
 struct Body
 {
-    float4 place;  // xy where it touches the ground, z rolling angle, w where a snowman looks
+    float4 place;  // xy where it touches the ground, z rolling angle or lean of a snowman, w where a snowman looks
     float4 shape;  // radii from the bottom up, or width and height of a heap; w number of balls, 0 for a heap
     float4 state;  // x settled, y opacity, z seed, w 1 while it stands on something
 };
@@ -261,6 +261,9 @@ float4 PsBody(Varyings i) : SV_Target
     }
     else
     {
+        // It stands firm at the bottom and swings more the higher it gets.
+        float rise = saturate(p.y / StackHeight(i.shape));
+        p.x -= i.turnAndLook.x * rise * sqrt(rise) * i.shape.x * 0.34;
         image = Snowman(p, i.shape, i.turnAndLook.y, seed);
         half = i.shape.x;
     }
