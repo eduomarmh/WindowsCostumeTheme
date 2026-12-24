@@ -15,6 +15,8 @@ constexpr std::size_t kMaxSnowyWindows = 8;
 constexpr float kWindowSnowSeconds = 90.0f;
 constexpr float kShakeOffSeconds = 0.35f;
 
+SHORT PrimaryButtonState() { return GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON); }
+
 }  // namespace
 
 DisplaySurface::DisplaySurface(const DisplayInfo& display, Callbacks callbacks)
@@ -129,7 +131,8 @@ void DisplaySurface::AttachSnowTarget(const DesktopHost& desktop) {
 // Balls can lie anywhere, so one mouse target follows the ball below the pointer. Icons keep every other click.
 void DisplaySurface::UpdateSnowTarget(const FrameInput& input) {
     const auto& balls = window_.Scene()->Balls();
-    if (!snow_.Handle() || balls.Carrying()) {
+    // Windows looks for the target of a press when the message is read. Hiding the target before that loses the press.
+    if (!snow_.Handle() || balls.Carrying() || (PrimaryButtonState() & 0x8000) != 0) {
         return;
     }
     POINT cursor{};
@@ -301,7 +304,7 @@ void DisplaySurface::ReadPointer(FrameInput& input) {
     input.pointerOnDesktop = below == window_.Handle() || DesktopHost::IsDesktopWindow(below);
 
     // The low bit reports a click that was shorter than a frame.
-    const SHORT state = GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON);
+    const SHORT state = PrimaryButtonState();
     const bool down = (state & 0x8000) != 0;
     input.clicked = input.pointerOnDesktop && !buttonDown_ && (down || (state & 1) != 0);
     buttonDown_ = down;
