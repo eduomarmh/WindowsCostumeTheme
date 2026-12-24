@@ -43,7 +43,7 @@ struct SnowBody {
 // Rolling snow with a calm sweep of the pointer makes balls that grow, push each other and stack up.
 //
 // Two or three balls, none much larger than the one below, become a snowman. Any other stack collapses into a heap.
-// Balls of similar size burst when they meet at speed, and a small ball breaks on a much larger one. A snowman
+// Balls that meet pass their momentum on, so the one that hits slows down and the other one rolls away. A snowman
 // never moves: it stops a ball and shakes, or falls when a heavy ball is thrown at it.
 class Snowballs {
 public:

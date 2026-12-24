@@ -350,22 +350,37 @@ void SmallBallsMeltWhenTheyAreLeftAlone() {
     CHECK(winter.Alive().size() == 1 && winter.Alive()[0].radii[0] >= 45.0f);
 }
 
-void BallsPushBreakAndBurst() {
+void BallsPassTheirMomentumOn() {
+    struct Result {
+        float first, second;
+    };
+    // Speeds of both balls right after they met.
     const auto meet = [](float first, float second, float speed) {
         Winter winter;
         winter.balls.Add({1000, 1000}, first)->velocity.x = speed;
-        winter.balls.Add({1000 + first + second + 20, 1000}, second);
+        winter.balls.Add({1000 + first + second + 6, 1000}, second);
+        for (int i = 0; i < 30 && winter.Alive().size() == 2 && winter.Alive()[1].velocity.x == 0.0f; ++i) {
+            winter.Run(1.0f / 60.0f);
+        }
+        const auto alive = winter.Alive();
+        CHECK(alive.size() == 2);
+        const Result result{alive[0].velocity.x, alive[1].velocity.x};
         winter.Run(1.0f);
-        return winter.Alive();
+        CHECK(winter.Alive().size() == 2);
+        CHECK(winter.Alive()[1].base.x - winter.Alive()[0].base.x >= winter.Alive()[0].radii[0] + winter.Alive()[1].radii[0] - 1.0f);
+        return result;
     };
-    for (const float speed : {500.0f, 1100.0f}) {
-        const auto pushed = meet(40, 40, speed);
-        CHECK(pushed.size() == 2 && pushed[1].base.x > 1100.0f);
-        CHECK(pushed.size() == 2 && pushed[1].base.x - pushed[0].base.x >= pushed[0].radii[0] + pushed[1].radii[0] - 1.0f);
+    float before = 0.0f;
+    for (const float speed : {300.0f, 800.0f, 1500.0f, 2100.0f}) {
+        const auto [first, second] = meet(40, 40, speed);
+        CHECK(first < speed * 0.3f && second > speed * 0.6f && second > before);
+        before = second;
     }
-    CHECK(meet(40, 40, 1600).empty());
-    const auto broken = meet(18, 50, 1700);
-    CHECK(broken.size() == 1 && broken[0].radii[0] >= 50.0f);
+    // A large ball rolls on and sends a small one away, a small one bounces off and hardly moves a large one.
+    const auto heavy = meet(60, 25, 800);
+    CHECK(heavy.first > 400.0f && heavy.second > 850.0f);
+    const auto light = meet(25, 60, 800);
+    CHECK(light.first < 0.0f && light.second < 350.0f && light.second > 50.0f);
 }
 
 void OnlyAThrowBringsASnowmanDown() {
@@ -664,7 +679,7 @@ int main() {
     QuickHandsNeitherTearNorPass();
     RestlessMovementsOnlyBrushTheSnow();
     SmallBallsMeltWhenTheyAreLeftAlone();
-    BallsPushBreakAndBurst();
+    BallsPassTheirMomentumOn();
     OnlyAThrowBringsASnowmanDown();
     BallsAreLiftedAndDropped();
     SnowmenAreTakenApartFromTheTop();

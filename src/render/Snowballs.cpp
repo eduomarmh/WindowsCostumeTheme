@@ -34,11 +34,10 @@ constexpr float kSlowApproach = 130.0f;  // A pointer this slow wants to take th
 constexpr float kFastestPointer = 20000.0f;
 
 constexpr float kBounce = 0.35f;
+constexpr float kKnock = 0.65f;        // Share of the speed that two balls give back.
 constexpr float kTopSlope = 0.35f;     // Steeper contacts than this count as on top.
-// A normal push stays well below these speeds. It takes a throw or a very quick push to bring down a snowman.
-constexpr float kBurstSpeed = 1500.0f;
+// A normal push stays well below this speed. It takes a throw or a very quick push to bring down a snowman.
 constexpr float kToppleSpeed = 1650.0f;
-constexpr float kSimilarSize = 0.75f;
 constexpr float kSnowmanFit = 1.35f;   // How much larger an upper ball may be.
 constexpr float kBallOverlap = 0.84f;  // Stacked balls sink into each other.
 constexpr float kSwingSpeed = 24.0f;
@@ -654,19 +653,6 @@ void Snowballs::Collide(SnowBody& a, SnowBody& b, ParticlePool& powder) noexcept
 
     const float side = normal.x >= 0.0f ? 1.0f : -1.0f;
     const float closing = (a.velocity.x - b.velocity.x) * side;
-    if (a.balls == 1 && b.balls == 1 && closing > kBurstSpeed) {
-        SnowBody& small = a.radii[0] < b.radii[0] ? a : b;
-        SnowBody& large = &small == &a ? b : a;
-        if (small.radii[0] > large.radii[0] * kSimilarSize) {
-            Burst(large, powder);
-        } else {
-            large.settled = std::min(large.settled, 0.4f);
-            large.velocity.x += small.velocity.x * Volume(small) / Volume(large);
-        }
-        Burst(small, powder);
-        return;
-    }
-
     // Everything stands on the ground, so bodies only give way to the side.
     const float reach = a.radii[ballA] + b.radii[ballB];
     const float rise = gap * normal.y;
@@ -680,16 +666,20 @@ void Snowballs::Collide(SnowBody& a, SnowBody& b, ParticlePool& powder) noexcept
         StopAt(fixedA ? a : b, ball, away, closing, powder);
         return;
     }
-    constexpr float kPushedWeight = 40.0f;
-    const float weightA = Volume(a) * (a.pushed ? kPushedWeight : 1.0f);
-    const float weightB = Volume(b) * (b.pushed ? kPushedWeight : 1.0f);
-    const float shareA = weightB / (weightA + weightB);
+    const float shareA = Volume(b) / (Volume(a) + Volume(b));
     a.base.x -= side * across * shareA;
     b.base.x += side * across * (1.0f - shareA);
     if (closing > 0.0f) {
-        const float impulse = closing * (1.0f + kBounce);
-        a.velocity.x -= side * impulse * shareA;
-        b.velocity.x += side * impulse * (1.0f - shareA);
+        // The ball that hits slows down and passes its momentum on. A light ball is sent further than a heavy one.
+        const float impulse = closing * (1.0f + kKnock);
+        a.velocity.x = std::clamp(a.velocity.x - side * impulse * shareA, -kThrowLimit, kThrowLimit);
+        b.velocity.x = std::clamp(b.velocity.x + side * impulse * (1.0f - shareA), -kThrowLimit, kThrowLimit);
+        constexpr float kDusty = 350.0f;
+        if (closing > kDusty) {
+            const Point center = a.Center(ballA);
+            powder.Scatter({center.x + normal.x * a.radii[ballA], center.y + normal.y * a.radii[ballA]}, 8.0f, {0.0f, -60.0f},
+                           std::clamp(static_cast<int>(closing / 300.0f), 1, 6));
+        }
     }
 }
 

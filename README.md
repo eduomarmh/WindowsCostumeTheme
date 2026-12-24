@@ -16,7 +16,7 @@ and matching settings for a floating taskbar and Start menu.
 - **A living crystal**: it pulses with the music, lights up around the pointer and answers a click with a wave of energy.
   Sound is only reduced to loudness levels in memory. Nothing is recorded, stored or sent.
 - **Winter mode**: falling snow that piles up on the crystal, the frames, the clock, the letters and on open windows.
-- **Snowballs**: roll the snow above the taskbar with the mouse and it turns into balls that grow, push each other and burst in a hard hit. Lift one onto another to build a snowman of two or three balls; a larger ball on a smaller one, or a fourth ball, collapses into a heap. Take balls out of a heap again, or sweep through it to spread the snow.
+- **Snowballs**: roll the snow above the taskbar with the mouse and it turns into balls that grow, knock each other away. Lift one onto another to build a snowman of two or three balls; a larger ball on a smaller one, or a fourth ball, collapses into a heap. Take balls out of a heap again, or sweep through it to spread the snow.
   The pointer pushes it aside. Off by default.
 - **Settings window** in English and Arabic: colors, motion, glow, particles, frame rate and pause rules.
 - **Several displays** of any shape, from portrait to ultrawide.
