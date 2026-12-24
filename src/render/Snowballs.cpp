@@ -33,6 +33,7 @@ constexpr float kBallOverlap = 0.84f;  // Stacked balls sink into each other.
 constexpr float kSnowmanWeight = 5.0f;
 
 constexpr float kGatherArea = 1500.0f;
+constexpr float kGatherSeconds = 0.5f;  // Snow that is not pushed on falls apart.
 constexpr float kLargestHeap = 230.0f;
 constexpr float kHeapSlimness = 2.7f;
 constexpr float kHeapFill = 0.62f;     // Share of its box that a heap covers.
@@ -208,6 +209,7 @@ void Snowballs::Release() noexcept {
 void Snowballs::Advance(float seconds, std::span<const SnowLedge> ledges, float snowShare, const Box& area,
                         std::optional<Point> pointer, ParticlePool& powder) noexcept {
     const auto previous = std::exchange(pointer_, pointer);
+    gathered_ *= std::exp(-seconds / kGatherSeconds);
     if (seconds <= 0.0f || !Any()) {
         return;
     }

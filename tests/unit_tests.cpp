@@ -192,6 +192,15 @@ void RolledSnowBecomesAGrowingBall() {
     CHECK(winter.Alive()[0].velocity.x == 0.0f && winter.Alive()[0].grounded);
 }
 
+void SmallMovementsDoNotMakeBalls() {
+    Winter winter;
+    for (int i = 0; i < 40; ++i) {
+        winter.Sweep(300.0f + static_cast<float>(i) * 16.0f, 316.0f + static_cast<float>(i) * 16.0f, 300);
+        winter.Run(0.3f);
+    }
+    CHECK(winter.Alive().empty());
+}
+
 void BallsStackIntoSnowmenAndHeaps() {
     Winter winter;
     CHECK(winter.Stack({50, 38}).size() == 1 && winter.Alive()[0].balls == 2);
@@ -349,6 +358,7 @@ int main() {
     CrystalEdgesRunFromLeftToRight();
     PushedSnowHeapsUpAheadAndReturns();
     RolledSnowBecomesAGrowingBall();
+    SmallMovementsDoNotMakeBalls();
     BallsStackIntoSnowmenAndHeaps();
     BallsPushBreakAndBurst();
     BallsAreLiftedAndDropped();

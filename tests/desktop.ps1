@@ -197,12 +197,13 @@ try {
     $ball = $null
     for ($x = [int]($size.Width * 0.05); $x -lt $size.Width * 0.7 -and -not $ball; $x += 8) {
         [Shell]::Glide($x, $ground - 60, $x, $ground - 4, 3)
-        Start-Sleep -Milliseconds 60
+        Start-Sleep -Milliseconds 90
         $found = New-Object Shell+Rect
         foreach ($window in [Shell]::AllOnDesktop('CostumeThemeHotspot')) {
             [void][Shell]::GetWindowRect($window, [ref] $found)
             if ($found.Left -le $x -and $found.Right -ge $x -and $found.Bottom -ge $ground - 4) { $ball = $window; break }
         }
+        if (-not $ball) { [Shell]::Glide($x, $ground - 4, $x, $ground - 60, 3) }
     }
     if (-not $ball) { throw 'Rolling the snow did not make a ball' }
     Write-Host "A snowball lies at $($found.Left), $($found.Top) and is $($found.Right - $found.Left) wide with its margin"
@@ -212,7 +213,11 @@ try {
     Start-Sleep -Seconds 3
     [Shell]::Glide($x, $y - 60, $x, $y, 6)
     Start-Sleep -Milliseconds 300
-    if ([Shell]::IsWindowVisible($ball)) { throw 'The snowball was not carried away' }
+    if ([Shell]::IsWindowVisible($ball)) {
+        [void][Shell]::GetWindowRect($ball, [ref] $found)
+        Write-Host "A snowball is still below ${x}, ${y}: $($found.Left), $($found.Top) to $($found.Right), $($found.Bottom)"
+        throw 'The snowball was not carried away'
+    }
     Write-Host 'The snowball was carried away'
     [Shell]::Click([int]($size.Width * 0.6), [int]($size.Height * 0.4))
 
