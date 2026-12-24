@@ -5,6 +5,9 @@
 
 #include <algorithm>
 #include <utility>
+#include <cstdio>
+#include <cstdarg>
+static void L(const char* f, ...){ char p[260]; GetTempPathA(260,p); strcat_s(p,"dbg.txt"); FILE* o=nullptr; fopen_s(&o,p,"a"); if(!o) return; std::fprintf(o,"DBG %llu ",GetTickCount64()%1000000); va_list a; va_start(a,f); std::vfprintf(o,f,a); va_end(a); std::fprintf(o,"\n"); std::fclose(o);}
 
 namespace costume {
 namespace {
@@ -32,12 +35,12 @@ DisplaySurface::DisplaySurface(const DisplayInfo& display, Callbacks callbacks)
               [this](POINT position) { DragMusicCard(position); },
               [this](POINT position) { ReleaseMusicCard(position); }},
              IDC_SIZEALL),
-      snow_({nullptr, nullptr, [this](POINT position) { window_.Scene()->Balls().Lift(ToArtwork(position)); },
+      snow_({nullptr, nullptr, [this](POINT position) { const bool ok = window_.Scene()->Balls().Lift(ToArtwork(position)); L("press %ld %ld lift %d", position.x, position.y, ok); },
              [this](POINT position) { window_.Scene()->Balls().Carry(ToArtwork(position)); },
              [this](POINT position) {
                  // The last movement may be reported by the release alone.
                  window_.Scene()->Balls().Carry(ToArtwork(position));
-                 window_.Scene()->Balls().Release();
+                 window_.Scene()->Balls().Release(); L("release %ld %ld", position.x, position.y);
              }}) {}
 
 void DisplaySurface::RedrawIfIdle() noexcept {
@@ -147,6 +150,7 @@ void DisplaySurface::UpdateSnowTarget(const FrameInput& input) {
         OffsetRect(&area, display_.bounds.left, display_.bounds.top);
     }
     const bool enabled = body != nullptr;
+    static int n = 0; if (++n % 5 == 0 || enabled != snowTargetEnabled_) { wchar_t c[64]{}; GetClassNameW(WindowFromPoint(cursor), c, 64); int alive = 0; for (auto& b : balls.All()) if (b.alive) { ++alive; if (n % 5 == 0) L("  ball %.0f %.0f r %.0f v %.0f %.0f", b.base.x, b.base.y, b.radii[0], b.velocity.x, b.velocity.y); } if (alive) L("cursor %ld %ld on %d enabled %d under %ls taken %d", cursor.x, cursor.y, input.pointerOnDesktop, enabled, c, taken); }
     if (enabled != snowTargetEnabled_ || (enabled && !EqualRect(&area, &snowArea_))) {
         snowTargetEnabled_ = enabled;
         snowArea_ = area;
@@ -228,7 +232,7 @@ bool DisplaySurface::SetActivity(Activity activity) {
     if (activity_ == activity) {
         return false;
     }
-    const Activity previous = std::exchange(activity_, activity);
+    const Activity previous = std::exchange(activity_, activity); L("activity %d", (int)activity);
     if (activity == Activity::Running) {
         pacer_.Restart();
     } else if (activity == Activity::Idle) {

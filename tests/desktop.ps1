@@ -212,8 +212,10 @@ try {
     # From above, because a pointer that comes from the side rolls the ball away.
     [Shell]::Glide($x, $y - 150, $x, $y, 10)
     Start-Sleep -Milliseconds 500
+    Add-Content (Join-Path $env:TEMP 'dbg.txt') 'DBG MARK'
     [Shell]::Drag($x, $y, 120, -200)
     Start-Sleep -Seconds 3
+    $all = Get-Content (Join-Path $env:TEMP 'dbg.txt'); $m = [array]::IndexOf($all, 'DBG MARK'); $all[($m-8)..($m+40)] | Write-Host
     [Shell]::Glide($x, $y - 60, $x, $y, 6)
     Start-Sleep -Milliseconds 300
     if ([Shell]::IsWindowVisible($ball)) {
