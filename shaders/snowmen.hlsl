@@ -10,6 +10,7 @@ struct Body
 cbuffer Bodies : register(b2)
 {
     Body bodies[14];
+    float4 piles[14 * 16];  // heights of the 64 columns of every heap
 };
 
 static const float  kBallOverlap = 0.84;  // Kept in step with Snowballs.cpp.
@@ -24,6 +25,7 @@ struct Varyings
     nointerpolation float4 shape : TEXCOORD1;
     nointerpolation float4 state : TEXCOORD2;
     nointerpolation float2 turnAndLook : TEXCOORD3;
+    nointerpolation uint index : TEXCOORD4;
 };
 
 // Lands with a short, damped squash.
@@ -46,7 +48,7 @@ Varyings VsBody(uint id : SV_VertexID, uint instance : SV_InstanceID)
     Body body = bodies[instance];
     bool heap = body.shape.w < 0.5;
     float half = heap ? body.shape.x * 0.5 + 16.0 : body.shape.x * (body.shape.w > 1.5 ? 2.1 : 1.1) + 14.0;
-    float top = (heap ? body.shape.y * 1.25 : StackHeight(body.shape)) * 1.12 + 12.0;
+    float top = (heap ? body.shape.y + 8.0 : StackHeight(body.shape)) * 1.12 + 12.0;
 
     float2 corner = float2(id & 1, id >> 1);
     Varyings o;
@@ -55,6 +57,7 @@ Varyings VsBody(uint id : SV_VertexID, uint instance : SV_InstanceID)
     o.shape = body.shape;
     o.state = body.state;
     o.turnAndLook = body.place.zw;
+    o.index = instance;
     return o;
 }
 
@@ -208,35 +211,48 @@ float4 Snowman(float2 p, float4 shape, float look, float seed)
     return image;
 }
 
-// One side of a heap is steeper, and the wind has left ridges on it.
-float HeapCrest(float t, float seed)
+float Column(int pile, int index)
 {
-    float lean = (frac(seed * 0.37) - 0.5) * 0.5;
-    float x = t + lean * (1.0 - t * t);
-    float dome = pow(saturate(1.0 - x * x), 1.35);
-    float ridges = (Noise(float2(t * 3.1 + seed * 5.0, 0.5)) - 0.5) * 0.42 + (Noise(float2(t * 8.5 + seed * 2.0, 4.5)) - 0.5) * 0.12;
-    return dome * (1.0 + ridges);
+    index = clamp(index, 0, 63);
+    return piles[pile * 16 + index / 4][index % 4];
 }
 
-float4 Heap(float2 p, float2 size, float seed)
+// Smooth curve through the columns of a pile.
+float Crest(int pile, float x, float width)
 {
-    float t = p.x / (size.x * 0.5);
-    if (abs(t) >= 1.0)
+    float at = (x / width + 0.5) * 63.0;
+    int index = (int)floor(at);
+    float t = at - index;
+    float a = Column(pile, index - 1);
+    float b = Column(pile, index);
+    float c = Column(pile, index + 1);
+    float d = Column(pile, index + 2);
+    return max(b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a))), 0.0);
+}
+
+float4 Heap(float2 p, int pile, float2 size, float seed)
+{
+    if (abs(p.x) >= size.x * 0.5)
     {
         return 0.0;
     }
-    float crest = HeapCrest(t, seed) * size.y;
-    float slope = (HeapCrest(t + 0.02, seed) - HeapCrest(t - 0.02, seed)) * size.y / (0.02 * size.x);
-    // Measured across the slope, so steep sides stay as smooth as the top.
-    float body = Coverage((p.y - crest) / sqrt(1.0 + slope * slope)) * Coverage(-p.y - 3.0) * saturate(crest);
-    float down = saturate((crest - p.y) / max(size.y, 1.0));
+    float smooth = Crest(pile, p.x, size.x);
+    // Small clumps along the crest. They fade out where the snow gets thin.
+    float clumps = (Noise(float2(p.x / 17.0 + seed * 5.0, seed)) - 0.5) * 7.0 + (Noise(float2(p.x / 6.0 + seed, 3.5)) - 0.5) * 2.2;
+    float crest = smooth + clumps * saturate(smooth / 26.0);
+    float slope = (Crest(pile, p.x + 5.0, size.x) - Crest(pile, p.x - 5.0, size.x)) / 10.0;
+    float body = Coverage((p.y - crest) / sqrt(1.0 + slope * slope)) * Coverage(-p.y - 3.0) * saturate(smooth - 0.5);
+    float depth = max(crest - p.y, 0.0);
+    float down = saturate(depth / max(size.y, 1.0));
 
-    // Facets of the slope run down from the crest and lose their edge on the way.
-    float2 facet = float2((p.x + down * size.y * 0.55) / 42.0 + seed * 3.0, p.y / 95.0 + seed);
-    float lit = 0.72 + slope * 0.38 * exp(-down * 1.6) + (Noise(facet) - 0.5) * 0.55 - down * 0.42;
+    // Lumps below the surface are lit from the upper left like the balls they came from.
+    float2 at = float2(p.x, p.y) / 34.0 + seed * 3.0;
+    float2 light = float2(-0.16, 0.20);
+    float relief = Noise(at) - Noise(at + light) + 0.55 * (Noise(at * 2.3) - Noise(at * 2.3 + light * 1.6));
+    float lit = 0.80 + slope * 0.30 * exp(-depth / 60.0) - relief * 0.85 - down * 0.40;
     float grain = Hash2(floor(p * 0.9) + seed) - 0.5;
     float3 color = lerp(kSnowShade, kSnowLight, smoothstep(0.0, 0.85, lit)) + grain * 0.06;
-    color += accent * (0.04 + 0.22 * down * down) * lerp(0.4, 1.0, glow);
+    color += accent * (0.03 + 0.20 * down * down) * lerp(0.4, 1.0, glow);
     return float4(color, 1.0) * body;
 }
 
@@ -250,7 +266,7 @@ float4 PsBody(Varyings i) : SV_Target
     float half;
     if (i.shape.w < 0.5)
     {
-        image = Heap(i.local, i.shape.xy, seed);
+        image = Heap(i.local, i.index, i.shape.xy, seed);
         half = 0.0;
     }
     else if (i.shape.w < 1.5)

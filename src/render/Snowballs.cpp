@@ -55,15 +55,13 @@ constexpr float kStrayMelting = 9.0f;
 constexpr float kThinSnow = 0.7f;      // Share of a full layer that a ball finds even in light snow.
 constexpr float kTrackSnow = 0.3f;     // What is left for it on its own track.
 constexpr float kSnowPacking = 1.5f;
-constexpr float kLargestHeap = 230.0f;
-constexpr float kHeapSlimness = 2.7f;
-constexpr float kHeapFill = 0.62f;     // Share of its box that a heap covers.
-constexpr float kHeapLooseness = 1.25f;
+constexpr float kHeapLooseness = 1.25f;  // Loose snow takes more room than a ball.
 constexpr float kHeapSeconds = 240.0f;
-constexpr float kSmallestHeap = 900.0f;
+constexpr float kSmallestHeap = 1600.0f;
+constexpr float kLowestHeap = 11.0f;     // Below that it cannot be told from the snow around it.
 constexpr float kHandful = 44.0f;      // Radius of the ball that is taken out of a heap.
-constexpr float kDigHeight = 100.0f;
-constexpr float kDigShare = 0.7f;
+constexpr float kDigRadius = 34.0f;
+constexpr float kDigShare = 0.8f;
 constexpr float kDugBall = 24.0f;
 constexpr float kDugToBall = 0.45f;    // The rest falls to the ground.
 
@@ -71,14 +69,13 @@ float Area(float radius) { return kPi * radius * radius; }
 float RadiusOf(float area) { return std::sqrt(area / kPi); }
 
 float Volume(const SnowBody& body) {
-    return body.IsHeap() ? body.volume
+    return body.IsHeap() ? body.pile.Volume() / kHeapLooseness
                          : std::accumulate(body.radii.begin(), body.radii.begin() + static_cast<std::ptrdiff_t>(body.balls), 0.0f,
                                            [](float sum, float radius) { return sum + Area(radius); });
 }
 
 float HeapHeight(const SnowBody& heap, float x) {
-    const float t = std::clamp(std::fabs(x - heap.base.x) / std::max(heap.width * 0.5f, 1.0f), 0.0f, 1.0f);
-    return heap.height * (1.0f - t * t);
+    return heap.pile.At(x - heap.base.x);
 }
 
 // How close a ball may get to a snowman from the side at a height. Zero above and on top of it.
@@ -122,7 +119,7 @@ float SnowBody::Lean() const noexcept {
 
 Box SnowBody::Bounds() const noexcept {
     if (IsHeap()) {
-        return {base.x - width / 2, base.y - height, width, height};
+        return {base.x - pile.Width() / 2, base.y - pile.Peak(), pile.Width(), pile.Peak()};
     }
     const float half = *std::max_element(radii.begin(), radii.begin() + static_cast<std::ptrdiff_t>(balls));
     const float top = Center(balls - 1).y - radii[balls - 1];
@@ -265,7 +262,7 @@ const SnowBody* Snowballs::LiftableAt(Point position) const noexcept {
 }
 
 SnowBody* Snowballs::TakeFrom(SnowBody& body, std::size_t ball, Point position) noexcept {
-    const float radius = body.IsHeap() ? std::min(kHandful, RadiusOf(body.volume)) : body.radii[ball];
+    const float radius = body.IsHeap() ? std::min(kHandful, RadiusOf(Volume(body))) : body.radii[ball];
     const Point center = body.IsHeap() ? position : body.Center(ball);
     // Making room must not remove the body that the ball comes from.
     const bool full = std::all_of(bodies_.begin(), bodies_.end(), [](const SnowBody& other) { return other.alive; });
@@ -278,7 +275,7 @@ SnowBody* Snowballs::TakeFrom(SnowBody& body, std::size_t ball, Point position) 
         return nullptr;
     }
     if (body.IsHeap()) {
-        body.volume -= Area(radius);
+        body.pile.TakeOut(position.x - body.base.x, Area(radius) * kHeapLooseness);
     } else {
         body.radii[ball] = 0.0f;
         --body.balls;
@@ -394,7 +391,8 @@ void Snowballs::Step(const Frame& frame, float seconds, std::optional<Point> poi
         }
         body.age += seconds;
         if (std::exchange(body.toppled, false)) {
-            Collapse(body, Volume(body), frame.powder);
+            const auto pieces = body.radii;
+            Collapse(body, pieces, 0.0f, frame.powder);
         }
         body.settled = std::min(body.settled + seconds * 2.2f, 1.0f);
         body.pushed = false;
@@ -489,12 +487,12 @@ void Snowballs::PushWithPointer(std::size_t index, float seconds, Point pointer)
 void Snowballs::Dig(const Frame& frame, SnowBody& heap, float seconds, Point pointer) noexcept {
     const float speed = std::hypot(pointerSpeed_.x, pointerSpeed_.y);
     const float column = HeapHeight(heap, pointer.x);
-    if (reaching_ || speed < 30.0f || pointer.y < heap.base.y - column || pointer.y > heap.base.y + kPushDepth) {
+    if (reaching_ || speed < 30.0f || column <= 0.0f || pointer.y < heap.base.y - column - kStepUp || pointer.y > heap.base.y + kPushDepth) {
         return;
     }
-    const float taken = std::min(speed * seconds * std::min(column, kDigHeight) * kDigShare, heap.volume);
+    const float share = std::min(speed * seconds / kDigRadius * kDigShare, 0.8f);
+    const float taken = heap.pile.Take(pointer.x - heap.base.x, kDigRadius, share) / kHeapLooseness;
     const float side = pointerSpeed_.x >= 0.0f ? 1.0f : -1.0f;
-    heap.volume -= taken;
 
     float loose = taken * (1.0f - kDugToBall);
     const auto rolling = std::find_if(bodies_.begin(), bodies_.end(), [&](const SnowBody& body) {
@@ -585,7 +583,7 @@ void Snowballs::Fall(const Frame& frame, SnowBody& body, float seconds, Point pr
     }
 
     if (body.IsHeap()) {
-        body.width = std::min(body.width, ground->Length() * 0.9f);
+        body.pile.LimitWidth(ground->Length() * 0.9f);
     } else if (body.balls == 1) {
         const float travelled = body.base.x - previous.x;
         body.turn = std::fmod(body.turn + travelled / body.radii[0], 2.0f * kPi);
@@ -604,16 +602,17 @@ void Snowballs::Fall(const Frame& frame, SnowBody& body, float seconds, Point pr
 
 void Snowballs::Collide(SnowBody& a, SnowBody& b, ParticlePool& powder) noexcept {
     if (a.IsHeap() || b.IsHeap()) {
-        SnowBody& heap = a.IsHeap() && (!b.IsHeap() || a.volume >= b.volume) ? a : b;
+        SnowBody& heap = a.IsHeap() && (!b.IsHeap() || Volume(a) >= Volume(b)) ? a : b;
         SnowBody& other = &heap == &a ? b : a;
         // A ball on its way out of the heap is not swallowed again.
         if (contacts_[static_cast<std::size_t>(&other - bodies_.data())].push != 0.0f) {
             return;
         }
         const float half = other.IsHeap() ? 0.0f : other.radii[0] * 0.5f;
-        if (std::fabs(other.base.x - heap.base.x) < heap.width / 2 - half &&
+        if (HeapHeight(heap, other.base.x) > half &&
             other.base.y > heap.base.y - HeapHeight(heap, other.base.x) && other.base.y < heap.base.y + kStepUp) {
-            heap.volume += Volume(other);
+            // It stays where it fell and makes the heap uneven there.
+            heap.pile.Drop(other.base.x - heap.base.x, Volume(other) * kHeapLooseness);
             powder.Scatter(other.base, 20.0f, {0.0f, -120.0f}, 6);
             other.alive = false;
         }
@@ -716,9 +715,9 @@ bool Snowballs::MeetSnowmen(SnowBody& ball, Point from, ParticlePool& powder) no
             held_ = nullptr;
         }
         if (closing * std::min(radius / snowman.radii[0], 1.0f) > kToppleSpeed) {
-            const float volume = Volume(snowman) + Volume(ball);
+            const std::array<float, 4> pieces{snowman.radii[0], snowman.radii[1], snowman.radii[2], radius};
             ball.alive = false;
-            Collapse(snowman, volume, powder);
+            Collapse(snowman, pieces, -side, powder);
             return false;
         }
         ball.base.x = snowman.base.x + side * now;
@@ -760,10 +759,9 @@ void Snowballs::Stack(SnowBody& lower, SnowBody& upper, ParticlePool& powder) no
                           return above > below * kSnowmanFit;
                       }) == end;
     const std::size_t balls = lower.balls + upper.balls;
-    const float volume = Volume(lower) + Volume(upper);
     upper.alive = false;
     if (!fits || balls > lower.radii.size()) {
-        Collapse(lower, volume, powder);
+        Collapse(lower, radii, 0.0f, powder);
         return;
     }
     powder.Scatter({lower.base.x, lower.Center(lower.balls - 1).y - lower.radii[lower.balls - 1]}, 12.0f,
@@ -778,15 +776,42 @@ void Snowballs::Stack(SnowBody& lower, SnowBody& upper, ParticlePool& powder) no
     lower.age = 0.0f;
 }
 
-void Snowballs::Collapse(SnowBody& body, float volume, ParticlePool& powder) noexcept {
+// Every ball breaks into a few lumps that land around the place, further on in the direction of the hit.
+void Snowballs::Collapse(SnowBody& body, std::span<const float> radii, float direction, ParticlePool& powder) noexcept {
     const Box bounds = body.Bounds();
-    powder.Scatter({body.base.x, body.base.y - bounds.height / 2}, bounds.height / 3, {0.0f, -160.0f}, 18);
+    powder.Scatter({body.base.x, body.base.y - bounds.height / 2}, bounds.height / 3, {direction * 140.0f, -160.0f}, 18);
     body.balls = 0;
-    body.volume = volume;
-    body.width = bounds.width;
-    body.height = bounds.height * 0.6f;
+    body.radii = {};
     body.velocity = {};
     body.age = 0.0f;
+    body.settled = 0.0f;
+    body.pile = SnowPile(Random() * 97.0f);
+
+    const float spread = std::sqrt(std::accumulate(radii.begin(), radii.end(), 0.0f, [](float sum, float radius) {
+        return sum + Area(radius);
+    }));
+    float fall = 0.0f;  // Upper balls fall further away.
+    for (const float radius : radii) {
+        if (radius <= 0.0f) {
+            continue;
+        }
+        const float center = (Random() - 0.5f + direction * 0.5f) * spread * fall;
+        for (const float share : {0.5f, 0.3f, 0.2f}) {
+            const float offset = (Random() - 0.5f) * (spread * 0.8f + radius) * (1.3f - share);
+            body.pile.Drop(center + offset, Area(radius) * share * kHeapLooseness);
+        }
+        fall += 0.45f;
+    }
+    // Most of the way down happens inside the cloud of powder, the rest can be watched.
+    constexpr int kHiddenSlides = 800;
+    for (int i = 0; i < kHiddenSlides; ++i) {
+        body.pile.Slide();
+    }
+}
+
+float Snowballs::Random() noexcept {
+    random_ = random_ * 1664525u + 1013904223u;
+    return static_cast<float>(random_ >> 8) / static_cast<float>(1u << 24);
 }
 
 void Snowballs::Burst(SnowBody& body, ParticlePool& powder) noexcept {
@@ -796,17 +821,15 @@ void Snowballs::Burst(SnowBody& body, ParticlePool& powder) noexcept {
     body.alive = false;
 }
 
-// A heap slides to its natural shape and slowly sinks into the snow around it.
+// A heap comes to rest and then slowly sinks into the snow around it.
 void Snowballs::ShapeHeap(SnowBody& heap, float seconds) noexcept {
-    heap.volume -= (heap.volume + 4000.0f) * seconds / kHeapSeconds;
-    if (heap.volume < kSmallestHeap) {
-        heap.alive = false;
-        return;
+    constexpr int kSlidesPerStep = 3;
+    for (int i = 0; i < kSlidesPerStep; ++i) {
+        heap.pile.Slide();
     }
-    const float goal = std::min(std::sqrt(heap.volume * kHeapLooseness / (kHeapFill * kHeapSlimness)), kLargestHeap);
-    const float follow = 1.0f - std::exp(-seconds * 5.0f);
-    heap.height += (goal - heap.height) * follow;
-    heap.width += (goal * kHeapSlimness - heap.width) * follow;
+    const float volume = heap.pile.Volume();
+    heap.pile.Sink((volume + 4000.0f) * seconds / kHeapSeconds);
+    heap.alive = volume > kSmallestHeap && heap.pile.Peak() > kLowestHeap;
 }
 
 }  // namespace costume

@@ -46,6 +46,7 @@ add_library(costume_core STATIC
     src/render/ShaderCompiler.cpp
     src/render/ShapeBaker.cpp
     src/render/SnowField.cpp
+    src/render/SnowPile.cpp
     src/render/Snowballs.cpp
     src/render/TextOutliner.cpp)
 target_link_libraries(costume_core PUBLIC

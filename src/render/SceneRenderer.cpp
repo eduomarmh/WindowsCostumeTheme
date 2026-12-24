@@ -78,6 +78,7 @@ struct BodyConstants {
         float shape[3], balls;
         float settled, opacity, seed, grounded;
     } bodies[Snowballs::kCapacity];
+    float piles[Snowballs::kCapacity][SnowPile::kColumns];
 };
 
 struct PlayerConstants {
@@ -666,14 +667,16 @@ void SceneRenderer::DrawBodies() {
         out = {body.base.x, body.base.y, body.IsSnowman() ? body.Lean() : body.turn, body.look, {}, static_cast<float>(body.balls), body.settled,
                body.alive ? opacity : 0.0f, body.seed, body.grounded ? 1.0f : 0.0f};
         if (body.IsHeap()) {
-            out.shape[0] = body.width;
-            out.shape[1] = body.height;
+            out.shape[0] = body.pile.Width();
+            out.shape[1] = body.pile.Peak();
+            std::copy(body.pile.Heights().begin(), body.pile.Heights().end(), constants.piles[i]);
         } else {
             std::copy(body.radii.begin(), body.radii.end(), out.shape);
         }
     }
     UpdateBuffer(context_, bodyConstants_.Get(), constants);
     context_->VSSetConstantBuffers(2, 1, bodyConstants_.GetAddressOf());
+    context_->PSSetConstantBuffers(2, 1, bodyConstants_.GetAddressOf());
     context_->VSSetShader(bodyVertex_.Get(), nullptr, 0);
     context_->PSSetShader(bodyPixel_.Get(), nullptr, 0);
     context_->OMSetBlendState(premultiplied_.Get(), nullptr, 0xFFFFFFFF);

@@ -3,6 +3,7 @@
 #include "render/Geometry.h"
 #include "render/ParticlePool.h"
 #include "render/SnowLedge.h"
+#include "render/SnowPile.h"
 
 #include <array>
 #include <cstddef>
@@ -17,8 +18,7 @@ struct SnowBody {
     Point velocity;
     std::array<float, 3> radii{};  // From the bottom up.
     std::size_t balls = 0;         // 0 for a heap.
-    float volume = 0;              // Of a heap, as an area.
-    float width = 0, height = 0;   // Of a heap, as it is drawn.
+    SnowPile pile;                 // Shape of a heap.
     float turn = 0;                // Rolling angle of a single ball.
     float look = 0;                // -1..1, where a snowman looks.
     float swing = 0;               // Strength and direction of the last knock against a snowman.
@@ -97,10 +97,11 @@ private:
     bool MeetSnowmen(SnowBody& ball, Point from, ParticlePool& powder) noexcept;
     void StopAt(SnowBody& obstacle, SnowBody& ball, float side, float closing, ParticlePool& powder) noexcept;
     void Stack(SnowBody& lower, SnowBody& upper, ParticlePool& powder) noexcept;
-    void Collapse(SnowBody& body, float volume, ParticlePool& powder) noexcept;
+    void Collapse(SnowBody& body, std::span<const float> radii, float direction, ParticlePool& powder) noexcept;
     void Burst(SnowBody& body, ParticlePool& powder) noexcept;
     void ShapeHeap(SnowBody& heap, float seconds) noexcept;
     SnowBody* FreeSlot() noexcept;
+    float Random() noexcept;
     SnowBody* TakeFrom(SnowBody& body, std::size_t ball, Point position) noexcept;
     std::optional<Grip> GripAt(Point position) const noexcept;
 
@@ -118,6 +119,7 @@ private:
     float restless_ = 0;  // Seconds until a sweep counts again.
     float dug_ = 0;  // Snow from a heap that is not a ball yet.
     unsigned made_ = 0;
+    unsigned random_ = 1;
 };
 
 }  // namespace costume

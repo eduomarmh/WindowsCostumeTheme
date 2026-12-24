@@ -210,9 +210,9 @@ void BallsStackIntoSnowmenAndHeaps() {
 
     // A larger ball on a smaller one, or a fourth ball, ends in a heap that reflects the amount of snow.
     CHECK(winter.Stack({25, 45}).size() == 1 && winter.Alive()[0].IsHeap());
-    const float low = winter.Alive()[0].height;
+    const float low = winter.Alive()[0].pile.Volume();
     CHECK(winter.Stack({55, 45, 35, 25}).size() == 1 && winter.Alive()[0].IsHeap());
-    CHECK(winter.Alive()[0].height > low * 1.3f);
+    CHECK(winter.Alive()[0].pile.Volume() > low * 1.7f);
     winter.Run(700.0f);
     CHECK(winter.Alive().empty());
 }
@@ -477,7 +477,7 @@ void HeapsAreTakenApart() {
     int handfuls = 0;
     for (; handfuls < 10 && winter.Alive()[0].IsHeap(); ++handfuls) {
         const SnowBody heap = winter.Alive()[0];
-        const Point grip{heap.base.x, heap.base.y - heap.height * 0.4f};
+        const Point grip{heap.base.x, heap.base.y - heap.pile.At(0) * 0.4f};
         CHECK(winter.balls.LiftableAt(grip) != nullptr);
         if (!winter.balls.Lift(grip)) {
             break;
@@ -506,6 +506,55 @@ void HeapsAreTakenApart() {
     }
     const auto end = other.Alive();
     CHECK(std::none_of(end.begin(), end.end(), [](const SnowBody& body) { return body.IsHeap(); }));
+}
+
+void HeapsLookLikeWhatFellDown() {
+    const auto collapse = [](std::initializer_list<float> radii, int earlier) {
+        Winter winter;
+        for (int i = 0; i < earlier; ++i) {
+            winter.Stack({25, 45});
+        }
+        return winter.Stack(radii)[0].pile;
+    };
+    const SnowPile low = collapse({22, 40}, 0);
+    const SnowPile high = collapse({60, 58, 50, 45}, 0);
+    CHECK(high.Peak() > low.Peak() * 1.3f && high.Peak() < 260.0f);
+
+    // No two are alike, even when they are made of the same balls.
+    const SnowPile other = collapse({60, 58, 50, 45}, 1);
+    float difference = 0.0f;
+    for (float x = -250.0f; x <= 250.0f; x += 10.0f) {
+        difference = std::max(difference, std::fabs(high.At(x) - other.At(x)));
+    }
+    CHECK(difference > 15.0f);
+
+    // The top is round: next to it the snow is almost as high.
+    for (const SnowPile& pile : {low, high, other}) {
+        float top = 0.0f;
+        for (float x = -400.0f; x <= 400.0f; x += 2.0f) {
+            top = pile.At(x) > pile.At(top) ? x : top;
+        }
+        const float beside = pile.Peak() * 0.2f;
+        CHECK(pile.At(top - beside) > pile.Peak() * 0.85f && pile.At(top + beside) > pile.Peak() * 0.85f);
+    }
+}
+
+void PilesKeepTheirSnow() {
+    SnowPile pile;
+    pile.Drop(0, 9000);
+    pile.Drop(140, 4000);
+    for (int i = 0; i < 1500; ++i) {
+        pile.Slide();
+    }
+    CHECK(std::fabs(pile.Volume() - 13000.0f) < 700.0f);
+    const float before = pile.Volume();
+    const float left = pile.At(-60);
+    pile.TakeOut(120, 3000);
+    CHECK(std::fabs(before - pile.Volume() - 3000.0f) < 60.0f);
+    CHECK(pile.At(-60) > left * 0.9f && pile.At(120) < pile.At(0));
+    for (const float height : pile.Heights()) {
+        CHECK(height >= 0.0f && std::isfinite(height));
+    }
 }
 
 void ManyBallsStayInOrder() {
@@ -620,6 +669,8 @@ int main() {
     BallsAreLiftedAndDropped();
     SnowmenAreTakenApartFromTheTop();
     HeapsAreTakenApart();
+    HeapsLookLikeWhatFellDown();
+    PilesKeepTheirSnow();
     ManyBallsStayInOrder();
     SettingsSurviveRoundTrip();
     DamagedSettingsFallBack();
