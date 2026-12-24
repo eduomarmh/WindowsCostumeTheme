@@ -18,6 +18,9 @@ public:
     // Removes a share of the snow around a position. Returns how much was taken, relative to an untouched layer.
     float Take(float position, float length, float radius, float share) noexcept;
 
+    // Spreads snow around a position. The amount is measured like the result of Take.
+    void Add(float position, float length, float radius, float amount) noexcept;
+
     // Lets fallen snow level the ledge again.
     void Settle(float seconds) noexcept;
 

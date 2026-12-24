@@ -656,8 +656,12 @@ void SceneRenderer::DrawBodies() {
     }
     BodyConstants constants{};
     const float opacity = settings_.winter ? 1.0f : snowCover_;
-    for (std::size_t i = 0; i < Snowballs::kCapacity; ++i) {
-        const SnowBody& body = balls_.All()[i];
+    // Heaps come first, so a ball that is taken out of one stays visible.
+    std::array<const SnowBody*, Snowballs::kCapacity> order{};
+    std::transform(balls_.All().begin(), balls_.All().end(), order.begin(), [](const SnowBody& body) { return &body; });
+    std::stable_partition(order.begin(), order.end(), [](const SnowBody* body) { return body->IsHeap(); });
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        const SnowBody& body = *order[i];
         auto& out = constants.bodies[i];
         out = {body.base.x, body.base.y, body.turn, body.look, {}, static_cast<float>(body.balls), body.settled,
                body.alive ? opacity : 0.0f, body.seed, body.grounded ? 1.0f : 0.0f};

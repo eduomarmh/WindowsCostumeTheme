@@ -55,9 +55,10 @@ public:
     bool Any() const noexcept;
     const std::array<SnowBody, kCapacity>& All() const noexcept { return bodies_; }
 
-    // The ball or snowman that the pointer can take hold of. A heap is too loose.
+    // What the pointer can take hold of.
     const SnowBody* LiftableAt(Point position) const noexcept;
     // Lifts a ball. A snowman gives away its uppermost ball, and collapses when a lower one is pulled out.
+    // A heap gives away a handful, which is a ball right away.
     bool Lift(Point position) noexcept;
     void Carry(Point position) noexcept;
     void Release() noexcept;
@@ -84,7 +85,7 @@ private:
     void Step(const Frame& frame, float seconds, std::optional<Point> pointer) noexcept;
     void Gather(const Frame& frame, Point from, Point to) noexcept;
     void PushWithPointer(std::size_t index, float seconds, Point pointer) noexcept;
-    void DigHeap(SnowBody& heap, float seconds, Point pointer, ParticlePool& powder) noexcept;
+    void Dig(const Frame& frame, SnowBody& heap, float seconds, Point pointer) noexcept;
     void Fall(const Frame& frame, SnowBody& body, float seconds, Point previous) noexcept;
     void Collide(SnowBody& a, SnowBody& b, ParticlePool& powder) noexcept;
     void Stack(SnowBody& lower, SnowBody& upper, ParticlePool& powder) noexcept;
@@ -92,6 +93,7 @@ private:
     void Burst(SnowBody& body, ParticlePool& powder) noexcept;
     void ShapeHeap(SnowBody& heap, float seconds) noexcept;
     SnowBody* FreeSlot() noexcept;
+    SnowBody* TakeFrom(SnowBody& body, std::size_t ball, Point position) noexcept;
     std::optional<Grip> GripAt(Point position) const noexcept;
 
     std::array<SnowBody, kCapacity> bodies_{};
@@ -104,7 +106,7 @@ private:
     Point pointerSpeed_;  // Eased.
     bool reaching_ = false;
     float gathered_ = 0;  // Length of the current sweep.
-    float dug_ = 0;
+    float dug_ = 0;  // Snow from a heap that is not a ball yet.
     unsigned made_ = 0;
 };
 

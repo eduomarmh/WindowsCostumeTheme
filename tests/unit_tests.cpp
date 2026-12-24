@@ -355,6 +355,45 @@ void SnowmenAreTakenApartFromTheTop() {
     CHECK(!winter.balls.Carrying());
 }
 
+void HeapsAreTakenApart() {
+    // Handfuls become balls that are as useful as any other, until nothing is left.
+    Winter winter;
+    winter.Stack({30, 55});
+    CHECK(winter.Alive().size() == 1 && winter.Alive()[0].IsHeap());
+    int handfuls = 0;
+    for (; handfuls < 10 && winter.Alive()[0].IsHeap(); ++handfuls) {
+        const SnowBody heap = winter.Alive()[0];
+        const Point grip{heap.base.x, heap.base.y - heap.height * 0.4f};
+        CHECK(winter.balls.LiftableAt(grip) != nullptr);
+        if (!winter.balls.Lift(grip)) {
+            break;
+        }
+        winter.balls.Carry({500.0f + static_cast<float>(handfuls) * 200.0f, 900});
+        winter.Run(0.4f);
+        winter.balls.Release();
+        winter.Run(1.0f);
+    }
+    CHECK(handfuls >= 2 && handfuls <= 5);
+    for (const auto& body : winter.Alive()) {
+        CHECK(body.balls == 1);
+    }
+
+    // A few sweeps bring it down: the snow lies on the ground and in the balls.
+    Winter other;
+    other.Stack({30, 55});
+    const SnowBody heap = other.Alive()[0];
+    other.Sweep(heap.base.x - 300, heap.base.x + 300, 700);
+    const auto after = other.Alive();
+    const auto ball = std::find_if(after.begin(), after.end(), [](const SnowBody& body) { return body.balls == 1; });
+    CHECK(ball != after.end() && ball->base.x > heap.base.x + 200.0f && ball->radii[0] > 30.0f);
+    for (int i = 0; i < 3; ++i) {
+        other.Sweep(heap.base.x + 300, heap.base.x - 300, 700);
+        other.Sweep(heap.base.x - 300, heap.base.x + 300, 700);
+    }
+    const auto end = other.Alive();
+    CHECK(std::none_of(end.begin(), end.end(), [](const SnowBody& body) { return body.IsHeap(); }));
+}
+
 void ManyBallsStayInOrder() {
     Winter winter;
     for (int i = 0; i < 400; ++i) {
@@ -462,6 +501,7 @@ int main() {
     OnlyAThrowBringsASnowmanDown();
     BallsAreLiftedAndDropped();
     SnowmenAreTakenApartFromTheTop();
+    HeapsAreTakenApart();
     ManyBallsStayInOrder();
     SettingsSurviveRoundTrip();
     DamagedSettingsFallBack();
