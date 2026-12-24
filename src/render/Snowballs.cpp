@@ -12,12 +12,12 @@ namespace {
 // Lengths are artwork units and times are seconds.
 constexpr float kPi = 3.14159265f;
 constexpr float kLongestStep = 1.0f / 120.0f;
-constexpr int kMostSteps = 12;
+constexpr int kMostSteps = 24;
 
 constexpr float kGravity = 2600.0f;
 constexpr float kFallLimit = 1700.0f;
 constexpr float kThrowLimit = 2100.0f;
-constexpr float kPushLimit = 1500.0f;
+constexpr float kPushLimit = 2200.0f;
 constexpr float kFriction = 1.0f;
 constexpr float kRollingLoss = 220.0f;
 constexpr float kStickToSlope = 12.0f;
@@ -26,16 +26,18 @@ constexpr float kStepUp = 14.0f;
 constexpr float kPointerRadius = 10.0f;
 constexpr float kPointerMargin = 10.0f;
 constexpr float kPointerEase = 22.0f;    // Evens out the uneven steps of a mouse.
-constexpr float kPushEase = 60.0f;
+constexpr float kPushGrip = 55.0f;       // How quickly a small ball takes on the speed of the pointer.
+constexpr float kPushGain = 1.06f;
 constexpr float kPushHeight = 64.0f;     // Even a small ball can be pushed from this high above the ground.
 constexpr float kPushDepth = 40.0f;      // And from this far below it.
 constexpr float kSlowApproach = 130.0f;  // A pointer this slow wants to take the ball, not to roll it.
-constexpr float kFastestPointer = 9000.0f;
+constexpr float kFastestPointer = 20000.0f;
 
 constexpr float kBounce = 0.35f;
-// A brisk push stays well below these speeds. Only a throw is strong enough to bring down a snowman.
-constexpr float kBurstSpeed = 1350.0f;
-constexpr float kToppleSpeed = 1500.0f;
+constexpr float kTopSlope = 0.35f;     // Steeper contacts than this count as on top.
+// A normal push stays well below these speeds. It takes a throw or a very quick push to bring down a snowman.
+constexpr float kBurstSpeed = 1500.0f;
+constexpr float kToppleSpeed = 1650.0f;
 constexpr float kSimilarSize = 0.75f;
 constexpr float kSnowmanFit = 1.35f;   // How much larger an upper ball may be.
 constexpr float kBallOverlap = 0.84f;  // Stacked balls sink into each other.
@@ -77,6 +79,21 @@ float Volume(const SnowBody& body) {
 float HeapHeight(const SnowBody& heap, float x) {
     const float t = std::clamp(std::fabs(x - heap.base.x) / std::max(heap.width * 0.5f, 1.0f), 0.0f, 1.0f);
     return heap.height * (1.0f - t * t);
+}
+
+// How close a ball may get to a snowman from the side at a height. Zero above and on top of it.
+float SideReach(const SnowBody& snowman, float centerY, float radius) {
+    const std::size_t top = snowman.balls - 1;
+    if (snowman.Center(top).y - centerY > (snowman.radii[top] + radius) * kTopSlope) {
+        return 0.0f;
+    }
+    float reach = 0.0f;
+    for (std::size_t i = 0; i < snowman.balls; ++i) {
+        const float sum = snowman.radii[i] + radius;
+        const float rise = snowman.Center(i).y - centerY;
+        reach = std::max(reach, std::sqrt(std::max(sum * sum - rise * rise, 0.0f)));
+    }
+    return reach;
 }
 
 }  // namespace
@@ -313,7 +330,6 @@ void Snowballs::Release() noexcept {
     if (held_) {
         const float speed = std::hypot(held_->velocity.x, held_->velocity.y);
         const float share = std::min(1.0f, kThrowLimit / std::max(speed, 1.0f));
-        held_->base = target_;
         held_->velocity = {held_->velocity.x * share, held_->velocity.y * share};
         // The pointer is still inside. It must leave before it can push.
         contacts_[static_cast<std::size_t>(held_ - bodies_.data())] = {0.0f, true};
@@ -337,9 +353,14 @@ void Snowballs::Advance(float seconds, std::span<const SnowLedge> ledges, float 
     pointerSpeed_ = {pointerSpeed_.x + (speed.x - pointerSpeed_.x) * ease,
                      pointerSpeed_.y + (speed.y - pointerSpeed_.y) * ease};
     reaching_ = reaching;
+    if (jumped) {
+        contacts_ = {};
+    }
 
     // A quick pointer takes more steps, otherwise it would jump over a small ball.
-    const float fineness = std::max(seconds / kLongestStep, jumped ? 0.0f : std::fabs(travel.x) / kPointerRadius);
+    const float carried = held_ ? std::hypot(target_.x - held_->base.x, target_.y - held_->base.y) : 0.0f;
+    const float reach = std::max(jumped ? 0.0f : std::fabs(travel.x), carried);
+    const float fineness = std::max(seconds / kLongestStep, reach / kPointerRadius);
     const int steps = std::clamp(static_cast<int>(std::ceil(fineness)), 1, kMostSteps);
     const float step = seconds / static_cast<float>(steps);
     for (int i = 1; i <= steps && Any(); ++i) {
@@ -385,6 +406,7 @@ void Snowballs::Step(const Frame& frame, float seconds, std::optional<Point> poi
             const Point move{(target_.x - body.base.x) * follow, (target_.y - body.base.y) * follow};
             body.base = {body.base.x + move.x, body.base.y + move.y};
             body.velocity = {move.x / seconds, move.y / seconds};
+            MeetSnowmen(body, {body.base.x - move.x, body.base.y - move.y}, frame.powder);
             continue;
         }
         const Point previous = body.base;
@@ -396,6 +418,9 @@ void Snowballs::Step(const Frame& frame, float seconds, std::optional<Point> poi
             }
         }
         Fall(frame, body, seconds, previous);
+        if (!body.alive || (body.balls == 1 && !MeetSnowmen(body, previous, frame.powder))) {
+            continue;
+        }
         if (body.pushed) {
             body.age = 0.0f;
         } else if (body.balls == 1 && body.radii[0] < kStrayRadius && body.age > kStraySeconds) {
@@ -418,8 +443,8 @@ void Snowballs::Step(const Frame& frame, float seconds, std::optional<Point> poi
     }
 }
 
-// The pointer works like a shovel: once it has hold of a ball from the side, the ball stays in front of it, even when
-// the hand moves up and down a little. From above, or slowly, the pointer rests on the ball and can lift it.
+// The pointer only gives a ball speed, it does not hold it. The ball may run ahead or fall behind, and a large one is
+// harder to get going. From above, or slowly, the pointer rests on the ball and can lift it.
 void Snowballs::PushWithPointer(std::size_t index, float seconds, Point pointer) noexcept {
     SnowBody& body = bodies_[index];
     Contact& contact = contacts_[index];
@@ -427,7 +452,7 @@ void Snowballs::PushWithPointer(std::size_t index, float seconds, Point pointer)
     const float reach = radius + kPointerRadius;
     const float offset = body.base.x - pointer.x;
     const float height = body.base.y - pointer.y;
-    // While pushing, a ball that was overtaken still counts as touched.
+    // The pointer keeps pushing on its way through the ball.
     const float away = contact.push != 0.0f ? offset * contact.push : std::fabs(offset);
     if (away > reach + kPointerMargin || height < -kPushDepth - kPointerMargin ||
         height > std::max(2.0f * reach, kPushHeight) + kPointerMargin) {
@@ -447,14 +472,17 @@ void Snowballs::PushWithPointer(std::size_t index, float seconds, Point pointer)
             contact.resting = true;
         }
     }
-    if (contact.push == 0.0f) {
+    if (away < -reach) {
+        contact = {};
         return;
     }
-    const float eased = (reach - away) * (1.0f - std::exp(-seconds * kPushEase));
-    // However fast the pointer is, it never gets past the ball.
-    body.base.x += contact.push * std::max(eased, reach * 0.35f - away);
-    body.velocity.x = std::clamp(pointerSpeed_.x, -kPushLimit, kPushLimit);
-    body.pushed = true;
+    const float wanted = std::min(pointerSpeed_.x * contact.push * kPushGain, kPushLimit);
+    const float missing = wanted - body.velocity.x * contact.push;
+    if (contact.push != 0.0f && missing > 0.0f) {
+        const float grip = kPushGrip * std::min(kStrayRadius / radius, 1.0f);
+        body.velocity.x += contact.push * missing * (1.0f - std::exp(-seconds * grip));
+        body.pushed = true;
+    }
 }
 
 // Sweeping through a heap flattens it. Part of the snow rolls on as a ball, the rest falls to the ground.
@@ -483,6 +511,7 @@ void Snowballs::Dig(const Frame& frame, SnowBody& heap, float seconds, Point poi
         dug_ = 0.0f;
         if (SnowBody* ball = Add({pointer.x + side * (kDugBall + kPointerRadius), heap.base.y}, kDugBall)) {
             ball->grounded = true;
+            ball->velocity.x = std::clamp(pointerSpeed_.x, -kPushLimit, kPushLimit);
             contacts_[static_cast<std::size_t>(ball - bodies_.data())].push = side;
         }
         frame.powder.Scatter(pointer, 14.0f, {side * 90.0f, -120.0f}, 5);
@@ -500,9 +529,7 @@ void Snowballs::Fall(const Frame& frame, SnowBody& body, float seconds, Point pr
     if (body.velocity.y < kFallLimit) {
         body.velocity.y = std::min(body.velocity.y + kGravity * seconds, kFallLimit);
     }
-    if (!body.pushed) {
-        body.base.x += body.velocity.x * seconds;
-    }
+    body.base.x += body.velocity.x * seconds;
     body.base.y += body.velocity.y * seconds;
 
     const float half = body.IsHeap() ? 0.0f : body.radii[0];
@@ -621,7 +648,7 @@ void Snowballs::Collide(SnowBody& a, SnowBody& b, ParticlePool& powder) noexcept
     SnowBody& upper = bAbove ? b : a;
     SnowBody& lower = bAbove ? a : b;
     const bool onTop = (bAbove ? ballA : ballB) + 1 == lower.balls && (bAbove ? ballB : ballA) == 0;
-    if (std::fabs(normal.y) > 0.35f && onTop && !upper.grounded && upper.velocity.y >= 0.0f) {
+    if (std::fabs(normal.y) > kTopSlope && onTop && !upper.grounded && upper.velocity.y >= 0.0f) {
         Stack(lower, upper, powder);
         return;
     }
@@ -640,24 +667,14 @@ void Snowballs::Collide(SnowBody& a, SnowBody& b, ParticlePool& powder) noexcept
         Burst(small, powder);
         return;
     }
-    if (a.IsSnowman() != b.IsSnowman() && !a.pushed && !b.pushed) {
-        SnowBody& snowman = a.IsSnowman() ? a : b;
-        SnowBody& ball = &snowman == &a ? b : a;
-        if (closing * std::min(ball.radii[0] / snowman.radii[0], 1.0f) > kToppleSpeed) {
-            const float volume = Volume(snowman) + Volume(ball);
-            ball.alive = false;
-            Collapse(snowman, volume, powder);
-            return;
-        }
-    }
 
     // Everything stands on the ground, so bodies only give way to the side.
     const float reach = a.radii[ballA] + b.radii[ballB];
     const float rise = gap * normal.y;
     const float across = std::sqrt(std::max(reach * reach - rise * rise, 0.0f)) - std::fabs(gap * normal.x);
-    const bool fixedA = a.IsSnowman() || a.blocked;
-    const bool fixedB = b.IsSnowman() || b.blocked;
-    if (fixedA != fixedB) {
+    const auto hold = [](const SnowBody& body) { return body.IsSnowman() ? 2 : body.blocked ? 1 : 0; };
+    if (hold(a) != hold(b)) {
+        const bool fixedA = hold(a) > hold(b);
         SnowBody& ball = fixedA ? b : a;
         const float away = fixedA ? side : -side;
         ball.base.x += away * across;
@@ -675,6 +692,39 @@ void Snowballs::Collide(SnowBody& a, SnowBody& b, ParticlePool& powder) noexcept
         a.velocity.x -= side * impulse * shareA;
         b.velocity.x += side * impulse * (1.0f - shareA);
     }
+}
+
+// Checks the whole way of a ball, so not even the quickest one ends up behind a snowman. Returns false when the ball
+// broke it and is gone.
+bool Snowballs::MeetSnowmen(SnowBody& ball, Point from, ParticlePool& powder) noexcept {
+    const float radius = ball.radii[0];
+    for (auto& snowman : bodies_) {
+        if (!snowman.alive || !snowman.IsSnowman()) {
+            continue;
+        }
+        const float before = SideReach(snowman, from.y - radius, radius);
+        const float now = SideReach(snowman, ball.base.y - radius, radius);
+        const float side = from.x >= snowman.base.x ? 1.0f : -1.0f;
+        const float distance = (ball.base.x - snowman.base.x) * side;
+        // A head that is lifted off, or a ball that is let go in front of the snowman, starts inside.
+        const bool inside = (from.x - snowman.base.x) * side < before - 1.0f;
+        if (now <= 0.0f || distance >= now || (inside && &ball == held_)) {
+            continue;
+        }
+        const float closing = -ball.velocity.x * side;
+        if (&ball == held_) {
+            held_ = nullptr;
+        }
+        if (closing * std::min(radius / snowman.radii[0], 1.0f) > kToppleSpeed) {
+            const float volume = Volume(snowman) + Volume(ball);
+            ball.alive = false;
+            Collapse(snowman, volume, powder);
+            return false;
+        }
+        ball.base.x = snowman.base.x + side * now;
+        StopAt(snowman, ball, side, closing, powder);
+    }
+    return true;
 }
 
 // A snowman stays where it was built. The pointer loses the ball there, so it cannot be squeezed through.

@@ -16,6 +16,7 @@
 #include <cwchar>
 #include <initializer_list>
 #include <iterator>
+#include <utility>
 #include <vector>
 
 using namespace costume;
@@ -217,8 +218,8 @@ void BallsStackIntoSnowmenAndHeaps() {
 }
 
 // Moves like a hand: uneven speed, and up and down by far more than a small ball is high.
-void AnUnsteadyHandKeepsItsBall() {
-    for (const float speed : {250.0f, 700.0f, 1800.0f, 4000.0f}) {
+void AnUnsteadyHandRollsABall() {
+    for (const float speed : {250.0f, 700.0f, 1800.0f}) {
         Winter winter;
         winter.pointer = {300, 960};
         winter.Run(0.05f);
@@ -244,7 +245,6 @@ void AnUnsteadyHandKeepsItsBall() {
             if (formedAt == 0.0f) {
                 formedAt = winter.pointer.x;
             } else {
-                CHECK(x > winter.pointer.x);
                 if (winter.pointer.x > formedAt + 300.0f) {
                     largestStep = std::max(largestStep, std::fabs(x - lastBall - lastStep));
                 }
@@ -256,6 +256,60 @@ void AnUnsteadyHandKeepsItsBall() {
         CHECK(winter.Alive().size() == 1 && winter.Alive()[0].radii[0] > 45.0f);
         // The ball moves more evenly than the hand.
         CHECK(largestStep < 3.0f + speed / 60.0f * 0.2f);
+    }
+}
+
+void ThePointerOnlyGivesABallSpeed() {
+    const auto roll = [](float radius, float speed) {
+        Winter winter;
+        winter.balls.Add({600, 1000}, radius);
+        winter.Sweep(500, 900, speed);
+        const float early = winter.Alive()[0].base.x;
+        winter.Run(3.0f);
+        return std::pair{early, winter.Alive()[0].base.x};
+    };
+    // It rolls on after the pointer has left, and falls behind a hand that is too quick for it.
+    const auto [ahead, end] = roll(30, 800);
+    CHECK(ahead > 860.0f && end > ahead + 80.0f);
+    const auto [behind, stop] = roll(60, 6000);
+    CHECK(behind < 850.0f && stop > behind + 20.0f);
+}
+
+void QuickHandsNeitherTearNorPass() {
+    // Whatever the hand does, a ball moves without leaps and never ends up behind a snowman that still stands.
+    for (const float frame : {1.0f / 144.0f, 1.0f / 60.0f, 1.0f / 25.0f}) {
+        for (const float speed : {600.0f, 1500.0f, 3000.0f, 6000.0f, 12000.0f, 30000.0f}) {
+            for (const float radius : {20.0f, 40.0f, 60.0f}) {
+                for (const bool carried : {false, true}) {
+                    Winter winter;
+                    winter.Stack({50, 40, 30});
+                    winter.balls.Add({900, 1000}, radius);
+                    winter.pointer = {carried ? 900.0f : 840.0f, 1000.0f - radius};
+                    winter.Run(0.1f);
+                    if (carried) {
+                        CHECK(winter.balls.Lift(winter.pointer));
+                    }
+                    float last = 900.0f;
+                    for (float time = 0; time < 1.5f; time += frame) {
+                        winter.pointer.x = std::min(winter.pointer.x + speed * frame, 2300.0f);
+                        if (carried) {
+                            winter.balls.Carry(winter.pointer);
+                        }
+                        winter.balls.Advance(frame, winter.ledges, 1.0f, {0, 0, 2752, 1000}, winter.pointer, false, winter.powder);
+                        const auto alive = winter.Alive();
+                        const bool stands = std::any_of(alive.begin(), alive.end(), [](const SnowBody& body) { return body.IsSnowman(); });
+                        CHECK(!stands || std::none_of(alive.begin(), alive.end(), [](const SnowBody& body) {
+                            return body.balls == 1 && body.base.x > 1500.0f;
+                        }));
+                        const auto ball = std::find_if(alive.begin(), alive.end(), [](const SnowBody& body) { return body.balls == 1; });
+                        if (ball != alive.end() && !carried) {
+                            CHECK(std::fabs(ball->base.x - last) < 2700.0f * frame + 2.0f);
+                            last = ball->base.x;
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -328,7 +382,7 @@ void OnlyAThrowBringsASnowmanDown() {
 
     // Otherwise it stays in its place, shakes and stops the ball, even with other balls or a quick mouse behind it.
     Winter winter;
-    for (const float speed : {400.0f, 1200.0f, 3000.0f}) {
+    for (const float speed : {400.0f, 1200.0f, 1700.0f}) {
         winter.Stack({50, 40, 30});
         const float place = winter.Alive()[0].base.x;
         winter.balls.Add({1200, 1000}, 40);
@@ -556,7 +610,9 @@ int main() {
     RolledSnowBecomesAGrowingBall();
     SmallMovementsDoNotMakeBalls();
     BallsStackIntoSnowmenAndHeaps();
-    AnUnsteadyHandKeepsItsBall();
+    AnUnsteadyHandRollsABall();
+    ThePointerOnlyGivesABallSpeed();
+    QuickHandsNeitherTearNorPass();
     RestlessMovementsOnlyBrushTheSnow();
     SmallBallsMeltWhenTheyAreLeftAlone();
     BallsPushBreakAndBurst();

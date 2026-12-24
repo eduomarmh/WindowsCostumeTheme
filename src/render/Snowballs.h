@@ -72,7 +72,7 @@ public:
 
 private:
     struct Contact {
-        float push = 0;        // -1 or 1 while the pointer rolls the body to that side.
+        float push = 0;        // -1 or 1 while the pointer pushes the body to that side.
         bool resting = false;  // The pointer is above the body without pushing.
     };
 
@@ -94,6 +94,7 @@ private:
     void Dig(const Frame& frame, SnowBody& heap, float seconds, Point pointer) noexcept;
     void Fall(const Frame& frame, SnowBody& body, float seconds, Point previous) noexcept;
     void Collide(SnowBody& a, SnowBody& b, ParticlePool& powder) noexcept;
+    bool MeetSnowmen(SnowBody& ball, Point from, ParticlePool& powder) noexcept;
     void StopAt(SnowBody& obstacle, SnowBody& ball, float side, float closing, ParticlePool& powder) noexcept;
     void Stack(SnowBody& lower, SnowBody& upper, ParticlePool& powder) noexcept;
     void Collapse(SnowBody& body, float volume, ParticlePool& powder) noexcept;
