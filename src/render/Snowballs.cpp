@@ -328,8 +328,8 @@ void Snowballs::PushWithPointer(std::size_t index, float seconds, Point pointer,
         return;
     }
     if (contact == Contact::None) {
-        const bool sideways = std::fabs(pointerSpeed.x) > std::fabs(pointerSpeed.y) * 0.6f;
-        const bool beside = std::fabs(offset.y) < body.radii[0] * 0.85f;
+        const bool sideways = std::fabs(pointerSpeed.x) > std::fabs(pointerSpeed.y);
+        const bool beside = offset.y < body.radii[0] * 0.55f;
         contact = sideways && beside && offset.x * pointerSpeed.x > 0.0f ? Contact::Pushing : Contact::Passing;
     }
     if (contact != Contact::Pushing || offset.x * pointerSpeed.x <= 0.0f) {
