@@ -120,6 +120,7 @@ void Snowballs::Clear() noexcept {
     bodies_ = {};
     contacts_ = {};
     held_ = nullptr;
+    pulled_ = nullptr;
     gathered_ = 0.0f;
     dug_ = 0.0f;
 }
@@ -158,8 +159,8 @@ void Snowballs::Gather(const SnowLedge& ledge, float from, float to, float snowS
     }
 }
 
-const SnowBody* Snowballs::LiftableAt(Point position) const noexcept {
-    const SnowBody* best = nullptr;
+std::optional<Snowballs::Grip> Snowballs::GripAt(Point position) const noexcept {
+    std::optional<Grip> best;
     float nearest = kPointerRadius + kPointerMargin;
     for (std::size_t i = 0; i < kCapacity; ++i) {
         const SnowBody& body = bodies_[i];
@@ -172,19 +173,43 @@ const SnowBody* Snowballs::LiftableAt(Point position) const noexcept {
             const float distance = std::hypot(position.x - center.x, position.y - center.y) - body.radii[ball];
             if (distance < nearest) {
                 nearest = distance;
-                best = &body;
+                best = Grip{i, ball};
             }
         }
     }
     return best;
 }
 
+const SnowBody* Snowballs::LiftableAt(Point position) const noexcept {
+    const auto grip = GripAt(position);
+    return grip ? &bodies_[grip->body] : nullptr;
+}
+
 bool Snowballs::Lift(Point position) noexcept {
-    const SnowBody* found = LiftableAt(position);
-    if (!found) {
+    const auto grip = GripAt(position);
+    if (!grip) {
         return false;
     }
-    held_ = &bodies_[static_cast<std::size_t>(found - bodies_.data())];
+    SnowBody* body = &bodies_[grip->body];
+    if (grip->ball + 1 < body->balls) {
+        pulled_ = body;
+        target_ = position;
+        return true;
+    }
+    if (body->balls > 1) {
+        const Point center = body->Center(grip->ball);
+        const float radius = body->radii[grip->ball];
+        SnowBody* head = Add({center.x, center.y + radius}, radius);
+        if (!head) {
+            return false;
+        }
+        body->radii[grip->ball] = 0.0f;
+        --body->balls;
+        head->settled = 1.0f;
+        contacts_[grip->body] = Contact::Passing;
+        body = head;
+    }
+    held_ = body;
     grip_ = {held_->base.x - position.x, held_->base.y - position.y};
     target_ = held_->base;
     held_->velocity = {};
@@ -192,9 +217,20 @@ bool Snowballs::Lift(Point position) noexcept {
     return true;
 }
 
-void Snowballs::Carry(Point position) noexcept { target_ = {position.x + grip_.x, position.y + grip_.y}; }
+void Snowballs::Carry(Point position) noexcept {
+    if (pulled_) {
+        constexpr float kTug = 14.0f;
+        if (std::hypot(position.x - target_.x, position.y - target_.y) > kTug) {
+            pulled_->toppled = true;
+            pulled_ = nullptr;
+        }
+        return;
+    }
+    target_ = {position.x + grip_.x, position.y + grip_.y};
+}
 
 void Snowballs::Release() noexcept {
+    pulled_ = nullptr;
     if (held_) {
         const float speed = std::hypot(held_->velocity.x, held_->velocity.y);
         const float share = std::min(1.0f, kThrowLimit / std::max(speed, 1.0f));
@@ -242,6 +278,9 @@ void Snowballs::Step(const Frame& frame, float seconds, std::optional<Point> poi
             continue;
         }
         body.age += seconds;
+        if (std::exchange(body.toppled, false)) {
+            Collapse(body, Volume(body), frame.powder);
+        }
         body.settled = std::min(body.settled + seconds * 2.2f, 1.0f);
         body.pushed = false;
         if (&body == held_) {
