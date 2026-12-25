@@ -22,7 +22,8 @@ clickAction: open
 durationMs: 4500
 pauseOnHover: 1
 expandLongMessages: 0
-showInFullscreen: 0
+# Otherwise the original banner of Windows returns over videos and other full screen windows.
+showInFullscreen: 1
 bypassQuietHours: 0
 soundMode: default
 customSoundPath: ""
