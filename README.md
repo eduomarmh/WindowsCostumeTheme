@@ -60,14 +60,16 @@ Settings are stored in `%LOCALAPPDATA%\WindowsCostumeTheme\settings.ini`.
 
 Turn off **Start with Windows**, quit from the tray icon, then delete the executable and the settings folder above.
 
-## Taskbar and Start menu
+## Taskbar, Start menu and notifications
 
-Windows offers no public interface for these two, so their look is applied with [Windhawk](https://windhawk.net).
+Windows offers no public interface for these, so their look is applied with [Windhawk](https://windhawk.net).
 
 1. Install Windhawk, then the mods **Windows 11 Taskbar Styler**, **Windows 11 Start Menu Styler**, **Windows 11
-   Notification Center Styler** and **Windows 11 File Explorer Styler**.
+   Notification Center Styler**, **Windows 11 File Explorer Styler** and **Customize Windows notifications
+   placement**.
 2. Open the settings of each mod, switch to textual mode and paste the matching file from `shell-theme`:
-   `taskbar.yaml`, `start-menu.yaml`, `notification-center.yaml` or `file-explorer.yaml`. Restart Windows once to restyle the search page.
+   `taskbar.yaml`, `start-menu.yaml`, `notification-center.yaml`, `file-explorer.yaml` or
+   `notifications-placement.yaml`. Restart Windows once to restyle the search page.
 3. In Windows Settings > Personalization > Taskbar, turn off **Widgets** and set **Show smaller app icons** to
    **Never**.
 
@@ -97,7 +99,7 @@ The executable is written to `build\Release\WindowsCostumeTheme.exe`.
 | `src/ui` | Settings window |
 | `src/app` | Program lifetime and frame scheduling |
 | `shaders` | HLSL sources |
-| `shell-theme` | Windhawk settings for the taskbar and the Start menu |
+| `shell-theme` | Windhawk settings for the taskbar, the Start menu, File Explorer and notifications |
 | `tools`, `tests` | Frame snapshots, unit tests, memory and desktop tests |
 
 Project rules are listed in [CONTRIBUTING.md](CONTRIBUTING.md).

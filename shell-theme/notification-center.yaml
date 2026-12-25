@@ -26,9 +26,11 @@ controlStyles:
       - CornerRadius=24
       - BorderThickness=1
       - BorderBrush:=$Rim
+  # Notifications appear above any window, so they are blurred more than the panels to stay readable.
   - target: Border#ToastBackgroundBorder, Border#ToastBackgroundBorder2
     styles:
-      - CornerRadius=20
+      - Background:=<WindhawkBlur BlurAmount="28" TintColor="#99071418" />
+      - CornerRadius=24
       - BorderThickness=1
       - BorderBrush:=$Rim
   - target: Border#JumpListRestyledAcrylic
