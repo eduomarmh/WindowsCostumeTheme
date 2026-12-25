@@ -65,7 +65,9 @@ Turn off **Start with Windows**, quit from the tray icon, then delete the execut
 Windows offers no public interface for these, so their look is applied with [Windhawk](https://windhawk.net).
 
 1. Install Windhawk, then the mods **Windows 11 Taskbar Styler**, **Windows 11 Start Menu Styler**, **Windows 11
-   Notification Center Styler**, **Windows 11 File Explorer Styler** and **Notify Enhanced**.
+   Notification Center Styler**, **Windows 11 File Explorer Styler** and **Notify Enhanced
+   (open on hover)**. The last one is a modified mod: choose **Create a New Mod** in Windhawk, replace the code with
+   `shell-theme/notify-enhanced-hover.wh.cpp` and compile it.
 2. Open the settings of each mod, switch to textual mode and paste the matching file from `shell-theme`:
    `taskbar.yaml`, `start-menu.yaml`, `notification-center.yaml`, `file-explorer.yaml` or
    `notifications.yaml`. Restart Windows once to restyle the search page.
