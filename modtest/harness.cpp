@@ -37,7 +37,7 @@ int wmain(int c, wchar_t** v){
   WCHAR exe[MAX_PATH]; GetModuleFileNameW(nullptr,exe,MAX_PATH);
   Reg(L"AppUserModelId\\Test.App",L"CustomActivator",kTestText); Reg(std::wstring(L"CLSID\\")+kTestText+L"\\LocalServer32",nullptr,std::wstring(L"\"")+exe+L"\"");
   g_fakeShell=CreateWindowExW(0,L"STATIC",L"",WS_POPUP,0,0,1,1,nullptr,nullptr,nullptr,nullptr);
-  g_settings.themeMode=ThemeMode::Dark; g_settings.liquidGlass=false; g_settings.ambientMode=false; g_settings.widthDip=340; g_settings.heightDip=56; g_settings.cornerRadiusDip=28; g_settings.topOffsetDip=12; g_settings.durationMs=20000; g_settings.showInFullscreen=true; g_settings.customTintColor=L"#07141899";
+  g_settings.themeMode=ThemeMode::Dark; g_settings.liquidGlass=false; g_settings.ambientMode=false; g_settings.widthDip=340; g_settings.heightDip=56; g_settings.cornerRadiusDip=28; g_settings.topOffsetDip=12; g_settings.durationMs=20000; g_settings.showInFullscreen=true; ParseHexColor(L"#07141899",g_settings.customTintColor); g_settings.hasCustomTint=true;
   g_stopEvent=CreateEventW(nullptr,TRUE,FALSE,nullptr); g_wakeEvent=CreateEventW(nullptr,FALSE,FALSE,nullptr);
   HANDLE t=CreateThread(nullptr,0,UiThreadProc,nullptr,0,nullptr); for(int i=0;i<100&&!g_notchHwnd.load();i++) Sleep(100); Sleep(500);
   if(!g_notchHwnd.load()||!g_renderer){ printf("MOD no window\n"); return 1; }
@@ -53,5 +53,5 @@ int wmain(int c, wchar_t** v){
   Go(p); Sleep(300); Btn(MOUSEEVENTF_LEFTDOWN); for(int i=1;i<=9;i++){ Go({p.x,p.y-i*3}); Sleep(30);} Shot("shot7.bmp"); Btn(MOUSEEVENTF_LEFTUP); Sleep(1800); Say("dragged up");
   Go({200,600}); Feed(L"<toast launch=\"open=9\"><visual><binding><text>A</text><text>B</text></binding></visual></toast>"); Sleep(1800); Go(At(170,28)); Sleep(300); Btn(MOUSEEVENTF_LEFTDOWN); Sleep(60); Btn(MOUSEEVENTF_LEFTUP); Sleep(2500); Say("clicked");
   g_unloading=true; SetEvent(g_stopEvent); printf("MOD thread ended %d\n",WaitForSingleObject(t,5000)==0);
-  std::ifstream f(Dir()+L"received.txt"); std::string line; while(std::getline(f,line)) printf("MOD received %s\n",line.c_str());
+  std::ifstream f((Dir()+L"received.txt").c_str()); std::string line; while(std::getline(f,line)) printf("MOD received %s\n",line.c_str());
   return 0; }

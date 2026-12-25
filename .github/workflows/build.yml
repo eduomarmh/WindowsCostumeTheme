@@ -18,7 +18,7 @@ jobs:
           $cc = (Get-ChildItem wh -Recurse -Filter clang++.exe | Select-Object -First 1).FullName
           Write-Host "MOD compiler $cc"; & $cc --version | Select-Object -First 1
           $libs = '-ld2d1','-ldwrite','-ld3d11','-ldxgi','-ldwmapi','-lshell32','-lole32','-loleaut32','-lruntimeobject','-lshlwapi','-lshcore','-luser32','-lgdi32','-lwindowscodecs','-luuid'
-          $defs = '-std=c++23','-O2','-DUNICODE','-D_UNICODE','-DWINVER=0x0A00','-D_WIN32_WINNT=0x0A00','-D_WIN32_IE=0x0A00','-DNTDDI_VERSION=0x0A000008','-D__USE_MINGW_ANSI_STDIO=0','-DWH_MOD','-DWH_MOD_ID=L\"x\"','-DWH_MOD_VERSION=L\"1\"','-include','windhawk_api.h','-target','x86_64-w64-mingw32'
+          $defs = '-std=c++23','-O2','-DUNICODE','-D_UNICODE','-DWINVER=0x0A00','-D_WIN32_WINNT=0x0A00','-D_WIN32_IE=0x0A00','-DNTDDI_VERSION=0x0A000008','-D__USE_MINGW_ANSI_STDIO=0','-DWH_MOD','-DWH_MOD_ID=L"x"','-DWH_MOD_VERSION=L"1"','-include','windhawk_api.h','-target','x86_64-w64-mingw32'
           $lib = (Get-ChildItem wh -Recurse -Filter windhawk.lib | Where-Object FullName -match '\\64\\' | Select-Object -First 1).FullName
           & $cc @defs '-shared' '-s' $lib '-x' 'c++' 'shell-theme/notify-enhanced-hover.wh.cpp' '-Wl,--export-all-symbols' '-o' mod.dll @libs 2>&1 | ForEach-Object { "MOD dll $_" } | Select-Object -First 30
           Write-Host "MOD dll built: $(Test-Path mod.dll)"
