@@ -1,17 +1,18 @@
 # Windhawk mod: Notify Enhanced
+# Switches are 0 or 1, the text mode of Windhawk refuses true and false.
 # A small glass pill that drops from the top center of the display that is in use.
 animationStyle: ios
 notchShape: floating
 themeMode: dark
 # Plain blur in the tint of the Start menu. Liquid glass redraws all the time and is missing from screenshots.
-liquidGlass: false
-glassBackdrop: true
-ambientMode: false
+liquidGlass: 0
+glassBackdrop: 1
+ambientMode: 0
 customTintColor: "#07141899"
 accentColor: "#2BE4EAFF"
-hideDefaultBanner: true
+hideDefaultBanner: 1
 displayMonitor: cursor
-followCursorMonitor: false
+followCursorMonitor: 0
 widthDip: 340
 heightDip: 56
 cornerRadiusDip: 28
@@ -19,11 +20,11 @@ shoulderDip: 16
 topOffsetDip: 12
 clickAction: open
 durationMs: 4500
-pauseOnHover: true
-expandLongMessages: false
-showInFullscreen: false
-bypassQuietHours: false
+pauseOnHover: 1
+expandLongMessages: 0
+showInFullscreen: 0
+bypassQuietHours: 0
 soundMode: default
 customSoundPath: ""
 customSoundVolume: 85
-allowScreenCapture: false
+allowScreenCapture: 0
