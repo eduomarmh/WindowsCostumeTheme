@@ -1,9 +1,0 @@
-# Windhawk mod: Customize Windows notifications placement
-# Notifications slide in from the top center of the display that is in use.
-monitor: 0
-monitorInterfaceName: ""
-horizontalPlacement: center
-horizontalDistanceFromScreenEdge: 0
-verticalPlacement: top
-verticalDistanceFromScreenEdge: 0
-animationDirection: fromTop
