@@ -1,4 +1,4 @@
-# Windhawk mod: Notify Enhanced (open on hover), see notify-enhanced-hover.wh.cpp
+# Windhawk mod: Notify Enhanced (hover and reply), see notify-enhanced-hover.wh.cpp
 # Switches are 0 or 1, the text mode of Windhawk refuses true and false.
 # A small glass pill that drops from the top center of the display that is in use.
 animationStyle: ios
