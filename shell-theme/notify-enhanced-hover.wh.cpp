@@ -1,8 +1,8 @@
 // ==WindhawkMod==
 // @id              notify-enhanced-hover
-// @name            Notify Enhanced (open on hover)
+// @name            Notify Enhanced (hover and reply)
 // @description     A Dynamic Island-style notification notch for Windows 11, with fluid animations, glass themes and custom sounds.
-// @version         1.2.0.1
+// @version         1.2.0.2
 // @author          neel0012-r
 // @github          https://github.com/neel0012-r
 // @homepage        https://github.com/neel0012-r/NotifyEnhanced
@@ -13,8 +13,10 @@
 // @compilerOptions -ld2d1 -ldwrite -ld3d11 -ldxgi -ldwmapi -lshell32 -lole32 -loleaut32 -lruntimeobject -lshlwapi -lshcore -luser32 -lgdi32 -lwindowscodecs -luuid
 // ==/WindhawkMod==
 
-// Modified version of "Notify Enhanced" 1.2.0 by neel0012-r (GPL-3.0), changed on 2026-12-25:
-// the notification opens to show the whole message while the cursor rests on it (setting "expandOnHover").
+// Modified version of "Notify Enhanced" 1.2.0 by neel0012-r (GPL-3.0), changed on 2026-12-26:
+// - the notification opens to show the whole message while the cursor rests on it (setting "expandOnHover"),
+// - it is dismissed by dragging it up,
+// - a right-click shows the buttons and the reply box that the app has put into the notification.
 
 // The localized banner title list comes from "Notifications placement" by m417z (GPL-3.0).
 // QuietHoursActive, BannerAllowed, IsAppAudioAllowed, IsShellProcessWait, and the
@@ -29,8 +31,8 @@
 
 A Dynamic Island-style notification notch for Windows 11 with real-time optical Liquid Glass, chromatic edge dispersion, Fresnel highlights, fluid spring physics, custom sounds, and multi-monitor targeting. The island stays hidden while idle and leaves Notification Center (`Win+N`) untouched.
 
-> ### **TO DISMISS THE NOTIFICATION, RIGHT-CLICK THE NOTIFICATION.**
-> The hover close button has been removed for a cleaner layout with full-width text.
+> ### **TO DISMISS THE NOTIFICATION, DRAG IT UP.**
+> Right-click it for its buttons and the reply box.
 
 ## Previews
 
@@ -49,7 +51,8 @@ A Dynamic Island-style notification notch for Windows 11 with real-time optical 
 | :--- | :--- |
 | **Left-click** | Opens the app or link behind the notification (or dismisses only) |
 | **Left-click, hold & drag** | Moves the tactile Liquid Glass specular highlight under your cursor |
-| **Right-click anywhere** | Immediately dismisses the notification |
+| **Drag up** | Dismisses the notification |
+| **Right-click** | Shows the buttons and the reply box of the notification, or *Open* and *Dismiss* when the app offers none that can be used from here |
 | **Hover** | Pauses auto-hide while reading |
 
 ## What's New in v1.2.0
@@ -132,7 +135,7 @@ A Dynamic Island-style notification notch for Windows 11 with real-time optical 
   $description: Legacy toggle. Shows notifications on the cursor's monitor when Display monitor is set to Primary.
 - clickAction: open
   $name: Left-click action
-  $description: Action on left-clicking the notification. To dismiss the notification, right-click the notification.
+  $description: Action on left-clicking the notification. To dismiss the notification, drag it up.
   $options:
   - open: Open the app or link, then dismiss
   - dismiss: Dismiss only
@@ -683,6 +686,7 @@ DWORD FindBannerProcessPid() {
 }
 
 constexpr wchar_t kNotchWndClass[] = L"NotifyEnhancedNotchWnd";
+constexpr wchar_t kReplyWndClass[] = L"NotifyEnhancedReplyWnd";
 constexpr wchar_t kAliveWndClass[] = L"NotifyEnhancedMarkerWnd";
 
 bool QuietHoursActive() {
@@ -1396,6 +1400,7 @@ constexpr UINT_PTR TIMER_CURSOR_POLL = 5;
 constexpr UINT_PTR TIMER_HOOK_REFRESH = 6;
 constexpr UINT_PTR TIMER_LIQUID_REFRACT = 7;
 constexpr UINT_PTR TIMER_MARKER_REFRESH = 8;
+constexpr UINT_PTR TIMER_SHOW_REPLY = 9;
 
 #ifndef WDA_EXCLUDEFROMCAPTURE
 #define WDA_EXCLUDEFROMCAPTURE 0x00000011
@@ -1449,6 +1454,20 @@ inline void LgSampleBGRA(const uint8_t* src, int w, int h, float fx, float fy,
     outR = p00[2] * w00 + p10[2] * w10 + p01[2] * w01 + p11[2] * w11;
 }
 
+struct ToastInput {
+    std::wstring id;
+    std::wstring value;  // Preselected choice or text.
+    std::wstring placeholder;
+    bool isText = false;
+};
+
+struct ToastAction {
+    std::wstring content;
+    std::wstring arguments;
+    std::wstring activationType;
+    std::wstring inputId;  // Set when the button belongs to an input.
+};
+
 struct NotificationItem {
     std::wstring appName;
     std::wstring title;
@@ -1462,9 +1481,13 @@ struct NotificationItem {
     bool silentAudio = false;
     bool loopingAudio = false;
     bool minimalFullscreen = false;
+    std::vector<ToastInput> inputs;
+    std::vector<ToastAction> actions;
 };
 
 void PlayCustomSoundForItem(const NotificationItem& item);
+HWND CreateReplyWindow(HWND owner);
+void SubclassReplyEdit(HWND edit);
 
 std::mutex g_queueMutex;
 std::deque<NotificationItem> g_pendingNotifications;
@@ -1831,6 +1854,58 @@ void ParseToastXml(const std::wstring& xml,
     }
 }
 
+// A '>' may appear inside of a quoted attribute.
+size_t FindTagEnd(const std::wstring& xml, size_t open) {
+    WCHAR quote = 0;
+    for (size_t i = open; i < xml.size(); ++i) {
+        const WCHAR c = xml[i];
+        if (quote) {
+            if (c == quote) quote = 0;
+        } else if (c == L'"' || c == L'\'') {
+            quote = c;
+        } else if (c == L'>') {
+            return i;
+        }
+    }
+    return std::wstring::npos;
+}
+
+void ParseToastActions(const std::wstring& xml, NotificationItem& item) {
+    constexpr size_t kMostEntries = 8;
+    size_t pos = xml.find(L"<actions");
+    const size_t end = xml.find(L"</actions>", pos);
+    if (pos == std::wstring::npos || end == std::wstring::npos) return;
+    pos += wcslen(L"<actions");
+
+    while ((pos = xml.find(L'<', pos)) < end) {
+        const size_t close = FindTagEnd(xml, pos);
+        if (close == std::wstring::npos) return;
+        const std::wstring tag = xml.substr(pos, close - pos + 1);
+        pos = close + 1;
+        size_t nameEnd = 1;
+        while (nameEnd < tag.size() && iswalpha(tag[nameEnd])) nameEnd++;
+        const std::wstring name = tag.substr(1, nameEnd - 1);
+        if (name == L"input" && item.inputs.size() < kMostEntries) {
+            ToastInput input;
+            input.id = ExtractXmlAttr(tag, L" id");
+            input.value = ExtractXmlAttr(tag, L" defaultInput");
+            input.placeholder = ExtractXmlAttr(tag, L" placeHolderContent");
+            input.isText = ExtractXmlAttr(tag, L" type") == L"text";
+            if (!input.id.empty()) item.inputs.push_back(std::move(input));
+        } else if (name == L"action" && item.actions.size() < kMostEntries) {
+            ToastAction action;
+            action.content = Trim(ExtractXmlAttr(tag, L" content"));
+            action.arguments = ExtractXmlAttr(tag, L" arguments");
+            action.activationType = ExtractXmlAttr(tag, L" activationType");
+            action.inputId = ExtractXmlAttr(tag, L" hint-inputId");
+            // The entries of the "..." menu are settings of the app, not answers.
+            if (ExtractXmlAttr(tag, L" placement") != L"contextMenu") {
+                item.actions.push_back(std::move(action));
+            }
+        }
+    }
+}
+
 std::wstring FriendlyNameFromAumid(const std::wstring& aumid) {
     if (aumid.empty()) return L"Notification";
 
@@ -1903,6 +1978,162 @@ bool IsSafeProtocolUri(const std::wstring& raw, UINT* outScheme = nullptr) {
     return true;
 }
 
+struct ToastUserInput {
+    LPCWSTR key;
+    LPCWSTR value;
+};
+
+// INotificationActivationCallback, the interface through which Windows itself hands clicks and replies to an app.
+struct IToastActivationCallback : IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE Activate(LPCWSTR aumid,
+                                               LPCWSTR arguments,
+                                               const ToastUserInput* data,
+                                               ULONG count) = 0;
+};
+constexpr GUID kToastActivationCallbackIid = {
+    0x53E31837, 0x6600, 0x4A81, {0x93, 0x95, 0x75, 0xCF, 0xFE, 0x74, 0x6F, 0x94}};
+
+bool ClsidFromText(const std::wstring& text, CLSID& clsid) {
+    if (text.empty()) return false;
+    const std::wstring braced = text[0] == L'{' ? text : L"{" + text + L"}";
+    return SUCCEEDED(CLSIDFromString(braced.c_str(), &clsid));
+}
+
+std::wstring ReadSmallFile(const std::wstring& path) {
+    constexpr DWORD kMostBytes = 4 * 1024 * 1024;
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                              nullptr, OPEN_EXISTING, 0, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return {};
+    std::string bytes;
+    LARGE_INTEGER size{};
+    if (GetFileSizeEx(file, &size) && size.QuadPart > 0 &&
+        size.QuadPart < kMostBytes) {
+        bytes.resize(static_cast<size_t>(size.QuadPart));
+        DWORD read = 0;
+        if (!ReadFile(file, bytes.data(), static_cast<DWORD>(bytes.size()),
+                      &read, nullptr)) {
+            read = 0;
+        }
+        bytes.resize(read);
+    }
+    CloseHandle(file);
+    return bytes.empty()
+               ? std::wstring{}
+               : Utf8ToWide(bytes.data(), static_cast<int>(bytes.size()));
+}
+
+// Store apps name their activator in the manifest of the package.
+bool FindPackagedActivator(const std::wstring& aumid, CLSID& clsid) {
+    const size_t bang = aumid.find(L'!');
+    if (bang == std::wstring::npos) return false;
+    const std::wstring family = aumid.substr(0, bang);
+    const std::wstring app = aumid.substr(bang + 1);
+
+    using GetPackages_t = LONG(WINAPI*)(PCWSTR, UINT32*, PWSTR*, UINT32*, WCHAR*);
+    using GetPath_t = LONG(WINAPI*)(PCWSTR, UINT32*, PWSTR);
+    HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
+    const auto getPackages = reinterpret_cast<GetPackages_t>(
+        GetProcAddress(kernel, "GetPackagesByPackageFamily"));
+    const auto getPath = reinterpret_cast<GetPath_t>(
+        GetProcAddress(kernel, "GetPackagePathByFullName"));
+    if (!getPackages || !getPath) return false;
+
+    UINT32 count = 0, length = 0;
+    if (getPackages(family.c_str(), &count, nullptr, &length, nullptr) !=
+            ERROR_INSUFFICIENT_BUFFER ||
+        count == 0) {
+        return false;
+    }
+    std::vector<PWSTR> names(count);
+    std::vector<WCHAR> buffer(length);
+    if (getPackages(family.c_str(), &count, names.data(), &length,
+                    buffer.data()) != ERROR_SUCCESS ||
+        count == 0) {
+        return false;
+    }
+    UINT32 pathLength = 0;
+    if (getPath(names[0], &pathLength, nullptr) != ERROR_INSUFFICIENT_BUFFER) {
+        return false;
+    }
+    std::wstring path(pathLength, L'\0');
+    if (getPath(names[0], &pathLength, path.data()) != ERROR_SUCCESS) {
+        return false;
+    }
+    path.resize(wcslen(path.c_str()));
+
+    const std::wstring manifest = ReadSmallFile(path + L"\\AppxManifest.xml");
+    const std::wstring key = L"ToastActivatorCLSID";
+    size_t pos = 0;
+    while ((pos = manifest.find(L"<Application ", pos)) != std::wstring::npos) {
+        const size_t tagEnd = FindTagEnd(manifest, pos);
+        const size_t end = manifest.find(L"</Application>", pos);
+        if (tagEnd == std::wstring::npos || end == std::wstring::npos) break;
+        if (ExtractXmlAttr(manifest.substr(pos, tagEnd - pos + 1), L" Id") ==
+            app) {
+            const size_t found = manifest.find(key, tagEnd);
+            return found < end &&
+                   ClsidFromText(ExtractXmlAttr(
+                                     manifest.substr(found, end - found),
+                                     key.c_str()),
+                                 clsid);
+        }
+        pos = end;
+    }
+    return false;
+}
+
+bool FindToastActivator(const std::wstring& aumid, CLSID& clsid) {
+    if (aumid.empty()) return false;
+    WCHAR text[64]{};
+    DWORD size = sizeof(text);
+    if (RegGetValueW(HKEY_CLASSES_ROOT, (L"AppUserModelId\\" + aumid).c_str(),
+                     L"CustomActivator", RRF_RT_REG_SZ, nullptr, text,
+                     &size) == ERROR_SUCCESS &&
+        ClsidFromText(text, clsid)) {
+        return true;
+    }
+    // Desktop apps without that key name it in their Start menu shortcut.
+    constexpr PROPERTYKEY kActivatorKey = {
+        {0x9F4C2855, 0x9F79, 0x4B39, {0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3}},
+        26};
+    winrt::com_ptr<IShellItem2> item;
+    if (SUCCEEDED(SHCreateItemInKnownFolder(FOLDERID_AppsFolder, 0,
+                                            aumid.c_str(),
+                                            IID_PPV_ARGS(item.put()))) &&
+        item && SUCCEEDED(item->GetCLSID(kActivatorKey, &clsid)) &&
+        !IsEqualCLSID(clsid, CLSID_NULL)) {
+        return true;
+    }
+    return FindPackagedActivator(aumid, clsid);
+}
+
+bool SendToastActivation(const CLSID& activator,
+                         const std::wstring& aumid,
+                         const std::wstring& arguments,
+                         const std::vector<ToastInput>& inputs = {}) {
+    winrt::com_ptr<IToastActivationCallback> callback;
+    HRESULT hr = CoCreateInstance(activator, nullptr, CLSCTX_LOCAL_SERVER,
+                                  kToastActivationCallbackIid,
+                                  reinterpret_cast<void**>(callback.put()));
+    if (FAILED(hr) || !callback) {
+        Wh_Log(L"Toast activator is not available (0x%08X)",
+               static_cast<unsigned>(hr));
+        return false;
+    }
+    std::vector<ToastUserInput> data;
+    for (const auto& input : inputs) {
+        data.push_back({input.id.c_str(), input.value.c_str()});
+    }
+    CoAllowSetForegroundWindow(callback.get(), nullptr);
+    hr = callback->Activate(aumid.c_str(), arguments.c_str(),
+                            data.empty() ? nullptr : data.data(),
+                            static_cast<ULONG>(data.size()));
+    if (FAILED(hr)) {
+        Wh_Log(L"Toast activation failed (0x%08X)", static_cast<unsigned>(hr));
+    }
+    return SUCCEEDED(hr);
+}
+
 void ActivateNotificationTarget(const NotificationItem& item) {
     if (!item.launchArgs.empty() &&
         _wcsicmp(item.activationType.c_str(), L"protocol") == 0) {
@@ -1910,6 +2141,13 @@ void ActivateNotificationTarget(const NotificationItem& item) {
             ShellExecuteW(nullptr, L"open", item.launchArgs.c_str(), nullptr,
                           nullptr, SW_SHOWNORMAL);
         }
+        return;
+    }
+
+    // Opens the very chat or page, where a plain start only opens the app.
+    CLSID activator{};
+    if (FindToastActivator(item.aumid, activator) &&
+        SendToastActivation(activator, item.aumid, item.launchArgs)) {
         return;
     }
 
@@ -2830,6 +3068,7 @@ std::vector<NotificationItem> QueryNewToasts(
             item.appName = std::move(appName);
             item.launchArgs = std::move(launchArgs);
             item.activationType = std::move(activationType);
+            ParseToastActions(xml, item);
             item.silentAudio = silentAudio;
             item.loopingAudio = loopingAudio;
             item.minimalFullscreen = wasFullscreen;
@@ -3058,6 +3297,7 @@ struct NotchRenderer {
     winrt::com_ptr<IDWriteTextFormat> titleFmt;
     winrt::com_ptr<IDWriteTextFormat> subFmt;
     winrt::com_ptr<IDWriteTextFormat> subWrapFmt;
+    winrt::com_ptr<IDWriteTextFormat> panelFmt;
     winrt::com_ptr<IDWriteTextFormat> iconFmt;
     winrt::com_ptr<IDWriteTextFormat> slimIconFmt;
     winrt::com_ptr<IDWriteTextFormat> closeFmt;
@@ -3077,6 +3317,7 @@ struct NotchRenderer {
     wuc::SpriteVisual glassRimVisual{nullptr};
     wuc::SpriteVisual iconVisual{nullptr};
     wuc::SpriteVisual textVisual{nullptr};
+    wuc::SpriteVisual panelVisual{nullptr};
     wuc::SpriteVisual closeVisual{nullptr};
 
     wuc::CompositionDrawingSurface liquidGlassSurface{nullptr};
@@ -3187,6 +3428,7 @@ struct NotchRenderer {
     wuc::CompositionNineGridBrush glassRimNineGrid{nullptr};
     wuc::CompositionDrawingSurface iconSurface{nullptr};
     wuc::CompositionDrawingSurface textSurface{nullptr};
+    wuc::CompositionDrawingSurface panelSurface{nullptr};
     wuc::CompositionDrawingSurface closeSurface{nullptr};
 
     wuc::ContainerVisual shoulderRoot[2]{nullptr, nullptr};
@@ -3209,6 +3451,33 @@ struct NotchRenderer {
     bool hoverOpen = false;
     uint64_t hoverSinceTick = 0;
     HMONITOR curMonitor = nullptr;
+
+    bool dragging = false;
+    int pressClientY = 0;
+    uint64_t pressTick = 0;
+    float dragOffset = 0.0f;
+
+    enum class PanelCommand { Action, Open, Dismiss };
+    struct PanelButton {
+        PanelCommand command;
+        size_t action;
+        std::wstring label;
+        bool primary;
+        D2D1_RECT_F rect;  // In DIPs, relative to the card.
+    };
+    bool panelOpen = false;
+    bool activatorFound = false;
+    CLSID activator{};
+    std::vector<PanelButton> panelButtons;
+    int hotButton = -1;
+    D2D1_RECT_F replyRect{};
+    int replyInput = -1;
+    size_t replyAction = 0;
+    HWND replyWnd = nullptr;
+    HWND replyEdit = nullptr;
+    HFONT replyFont = nullptr;
+    HBRUSH replyBrush = nullptr;
+    HWND focusBefore = nullptr;
     bool closeBtnHovered = false;
     uint64_t expireAtTick = 0;
     uint64_t remainingMsOnPause = 0;
@@ -3231,6 +3500,7 @@ struct NotchRenderer {
     float curCloseDip = 22.0f;
     float curCardWDip = 380.0f;
     float curCardHDip = 60.0f;
+    float curTextHDip = 60.0f;  // Without the panel below the message.
     float curIconPadPx = 12.0f;
     float curTextLeftPx = 64.0f;
     float curCloseRightPx = 30.0f;
@@ -3393,6 +3663,10 @@ struct NotchRenderer {
             subWrapFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
             subWrapFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
         }
+        panelFmt = createTextFmt(12.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        if (panelFmt) {
+            panelFmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        }
 
         dwrite->CreateTextFormat(
             L"Segoe Fluent Icons", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
@@ -3471,6 +3745,8 @@ struct NotchRenderer {
         glassRimVisual.IsVisible(false);
         iconVisual = compositor.CreateSpriteVisual();
         textVisual = compositor.CreateSpriteVisual();
+        panelVisual = compositor.CreateSpriteVisual();
+        panelVisual.IsVisible(false);
         closeVisual = compositor.CreateSpriteVisual();
         closeVisual.Opacity(0.0f);
         closeVisual.IsVisible(false);
@@ -3480,6 +3756,7 @@ struct NotchRenderer {
         island.Children().InsertAtTop(ambientVisual);
         island.Children().InsertAtTop(shimmerVisual);
         island.Children().InsertAtTop(textVisual);
+        island.Children().InsertAtTop(panelVisual);
         island.Children().InsertAtTop(iconVisual);
         island.Children().InsertAtTop(closeVisual);
         island.Children().InsertAtTop(glassRimVisual);
@@ -3499,6 +3776,7 @@ struct NotchRenderer {
         bindSurface(shimmerVisual, shimmerSurface);
         bindSurface(iconVisual, iconSurface);
         bindSurface(textVisual, textSurface);
+        bindSurface(panelVisual, panelSurface);
         bindSurface(closeVisual, closeSurface);
 
         liquidGlassSurface = graphics.CreateDrawingSurface(
@@ -4109,7 +4387,7 @@ struct NotchRenderer {
         UINT dpi = dpiX ? dpiX : 96;
         scale = static_cast<float>(dpi) / 96.0f;
 
-        curMinimal = !hoverOpen && s.showInFullscreen &&
+        curMinimal = !ShowsWhole() && s.showInFullscreen &&
                      (currentItem.minimalFullscreen || IsFullscreenActive());
         curCardWDip = curMinimal ? std::min(static_cast<float>(s.widthDip), 340.0f)
                                  : static_cast<float>(s.widthDip);
@@ -4117,7 +4395,7 @@ struct NotchRenderer {
         curCardHDip = curMinimal ? 34.0f : baseHDip;
 
         // Auto-expand card height for long/multi-line messages (e.g. WhatsApp)
-        if (!curMinimal && (s.expandLongMessages || hoverOpen) && dwrite &&
+        if (!curMinimal && (s.expandLongMessages || ShowsWhole()) && dwrite &&
             subWrapFmt) {
             std::wstring sub = BuildSubtitleText(currentItem, true);
             if (!sub.empty()) {
@@ -4134,7 +4412,7 @@ struct NotchRenderer {
                             11.0f + 20.0f + std::ceil(tm.height) + 12.0f;
                         // A single line already fits, a few pixels more would
                         // only look like a twitch.
-                        if (neededHDip > baseHDip + (hoverOpen ? 8.0f : 0.0f)) {
+                        if (neededHDip > baseHDip + (ShowsWhole() ? 8.0f : 0.0f)) {
                             curCardHDip = std::clamp<float>(neededHDip, baseHDip,
                                                             260.0f);
                         }
@@ -4142,6 +4420,9 @@ struct NotchRenderer {
                 }
             }
         }
+
+        curTextHDip = curCardHDip;
+        if (panelOpen) curCardHDip += LayoutPanel();
 
         curIconDip = curMinimal ? 22.0f : 40.0f;
         curCloseDip = curMinimal ? 18.0f : 22.0f;
@@ -4783,8 +5064,8 @@ struct NotchRenderer {
         ctx->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), brush.put());
 
         bool isExpandedMulti =
-            !curMinimal && (s.expandLongMessages || hoverOpen) &&
-            (curCardHDip > static_cast<float>(s.heightDip) + 4.0f) &&
+            !curMinimal && (s.expandLongMessages || ShowsWhole()) &&
+            (curTextHDip > static_cast<float>(s.heightDip) + 4.0f) &&
             static_cast<bool>(subWrapFmt);
         std::wstring subtitle = BuildSubtitleText(item, isExpandedMulti);
 
@@ -4799,7 +5080,7 @@ struct NotchRenderer {
             if (subFmt &&
                 SUCCEEDED(dwrite->CreateTextLayout(
                     single.c_str(), static_cast<UINT32>(single.size()),
-                    subFmt.get(), textW, curCardHDip, layout.put())) &&
+                    subFmt.get(), textW, curTextHDip, layout.put())) &&
                 layout) {
                 DWRITE_TEXT_RANGE titleRange{0, static_cast<UINT32>(titleLen)};
                 layout->SetFontWeight(DWRITE_FONT_WEIGHT_SEMI_BOLD, titleRange);
@@ -4822,7 +5103,7 @@ struct NotchRenderer {
             }
         } else {
             float titleTop =
-                isExpandedMulti ? 11.0f : (curCardHDip - 38.0f) * 0.5f;
+                isExpandedMulti ? 11.0f : (curTextHDip - 38.0f) * 0.5f;
             D2D1_COLOR_F lgShadowCol =
                 activeTheme.isLight
                     ? D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.42f)
@@ -4853,7 +5134,7 @@ struct NotchRenderer {
                     isExpandedMulti
                         ? D2D1_RECT_F{0.0f, titleTop + 21.0f, textW,
                                       std::max(titleTop + 39.0f,
-                                               curCardHDip - 10.0f)}
+                                               curTextHDip - 10.0f)}
                         : D2D1_RECT_F{0.0f, titleTop + 20.0f, textW,
                                       titleTop + 38.0f};
                 if (s.liquidGlass) {
@@ -4877,6 +5158,157 @@ struct NotchRenderer {
             }
         }
 
+        surfInterop->EndDraw();
+    }
+
+    static constexpr float PANEL_PAD_DIP = 12.0f;
+    static constexpr float PANEL_GAP_DIP = 8.0f;
+    static constexpr float PANEL_ROW_DIP = 32.0f;
+    static constexpr float SEND_WIDTH_DIP = 64.0f;
+    static constexpr UINT kPanelMs = 8000;
+
+    bool ShowsWhole() const { return hoverOpen || panelOpen; }
+
+    static bool IsArabicWindows() {
+        return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ARABIC;
+    }
+
+    Rgba FieldColor() const {
+        return activeTheme.isLight ? Rgba{0xF2, 0xF6, 0xF8, 0xFF}
+                                   : Rgba{0x12, 0x26, 0x2D, 0xFF};
+    }
+
+    // Only what can really be delivered to the app gets a button.
+    bool CanDeliver(const ToastAction& action) const {
+        if (_wcsicmp(action.activationType.c_str(), L"protocol") == 0) {
+            return IsSafeProtocolUri(action.arguments);
+        }
+        return _wcsicmp(action.activationType.c_str(), L"system") != 0 &&
+               activatorFound;
+    }
+
+    // Places the reply box and the buttons below the message. Returns the height that they need.
+    float LayoutPanel() {
+        const float left = PANEL_PAD_DIP;
+        const float right = curCardWDip - PANEL_PAD_DIP;
+        float top = curTextHDip + 2.0f;
+        panelButtons.clear();
+        hotButton = -1;
+        replyRect = {};
+        replyInput = -1;
+
+        const auto& item = currentItem;
+        for (size_t i = 0; i < item.inputs.size() && replyInput < 0; ++i) {
+            if (item.inputs[i].isText) replyInput = static_cast<int>(i);
+        }
+        size_t first = item.actions.size();
+        size_t sender = item.actions.size();
+        for (size_t i = item.actions.size(); i-- > 0;) {
+            if (!CanDeliver(item.actions[i])) continue;
+            first = i;
+            if (replyInput >= 0 &&
+                item.actions[i].inputId ==
+                    item.inputs[static_cast<size_t>(replyInput)].id) {
+                sender = i;
+            }
+        }
+        if (sender == item.actions.size()) sender = first;
+        if (sender == item.actions.size()) replyInput = -1;
+
+        if (replyInput >= 0) {
+            replyAction = sender;
+            replyRect = {left, top, right - SEND_WIDTH_DIP - PANEL_GAP_DIP,
+                         top + PANEL_ROW_DIP};
+            const auto& label = item.actions[sender].content;
+            panelButtons.push_back(
+                {PanelCommand::Action, sender,
+                 !label.empty() ? label : IsArabicWindows() ? L"إرسال" : L"Send",
+                 true,
+                 {right - SEND_WIDTH_DIP, top, right, top + PANEL_ROW_DIP}});
+            top += PANEL_ROW_DIP + PANEL_GAP_DIP;
+        }
+
+        std::vector<PanelButton> row;
+        for (size_t i = 0; i < item.actions.size(); ++i) {
+            const auto& action = item.actions[i];
+            if ((replyInput < 0 || i != sender) && !action.content.empty() &&
+                CanDeliver(action)) {
+                row.push_back({PanelCommand::Action, i, action.content, false, {}});
+            }
+        }
+        if (row.empty() && replyInput < 0) {
+            const bool arabic = IsArabicWindows();
+            row.push_back({PanelCommand::Open, 0, arabic ? L"فتح" : L"Open", true, {}});
+            row.push_back({PanelCommand::Dismiss, 0, arabic ? L"إغلاق" : L"Dismiss", false, {}});
+        }
+
+        constexpr size_t kPerRow = 3;
+        for (size_t start = 0; start < row.size(); start += kPerRow) {
+            const size_t count = std::min(kPerRow, row.size() - start);
+            const float width =
+                (right - left - PANEL_GAP_DIP * static_cast<float>(count - 1)) /
+                static_cast<float>(count);
+            for (size_t i = 0; i < count; ++i) {
+                const float x =
+                    left + (width + PANEL_GAP_DIP) * static_cast<float>(i);
+                auto& button = row[start + i];
+                button.rect = {x, top, x + width, top + PANEL_ROW_DIP};
+                panelButtons.push_back(std::move(button));
+            }
+            top += PANEL_ROW_DIP + PANEL_GAP_DIP;
+        }
+        return top - PANEL_GAP_DIP + PANEL_PAD_DIP - curTextHDip;
+    }
+
+    void DrawPanelLayer() {
+        panelVisual.IsVisible(panelOpen);
+        if (!panelOpen) return;
+        const int pxW = std::max(1, static_cast<int>(std::ceil(curCardWDip * scale)));
+        const int pxH = std::max(1, static_cast<int>(std::ceil(curTotalH)));
+        auto surfInterop = panelSurface.as<ICompositionDrawingSurfaceInterop>();
+        surfInterop->Resize({pxW, pxH});
+        panelVisual.Size({static_cast<float>(pxW), static_cast<float>(pxH)});
+        panelVisual.Offset({curShPx, 0.0f, 0.0f});
+
+        POINT offset{};
+        winrt::com_ptr<ID2D1DeviceContext> ctx;
+        if (FAILED(surfInterop->BeginDraw(nullptr, IID_PPV_ARGS(ctx.put()),
+                                          &offset))) {
+            return;
+        }
+        ctx->SetDpi(96.0f, 96.0f);
+        ctx->SetTransform(D2D1::Matrix3x2F(scale, 0.0f, 0.0f, scale,
+                                           static_cast<float>(offset.x),
+                                           static_cast<float>(offset.y)));
+        ctx->Clear(D2D1_COLOR_F{0, 0, 0, 0});
+        winrt::com_ptr<ID2D1SolidColorBrush> brush;
+        ctx->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), brush.put());
+
+        constexpr float kRound = 11.0f;
+        if (replyInput >= 0) {
+            brush->SetColor(ToD2DColor(FieldColor()));
+            ctx->FillRoundedRectangle({replyRect, kRound, kRound}, brush.get());
+        }
+        for (size_t i = 0; i < panelButtons.size(); ++i) {
+            const auto& button = panelButtons[i];
+            const bool hot = static_cast<int>(i) == hotButton;
+            Rgba fill = button.primary ? activeTheme.accent : activeTheme.text;
+            fill.a = button.primary ? (hot ? 0xFF : 0xD8) : (hot ? 0x34 : 0x1C);
+            brush->SetColor(ToD2DColor(fill));
+            ctx->FillRoundedRectangle({button.rect, kRound, kRound}, brush.get());
+            brush->SetColor(ToD2DColor(button.primary ? Rgba{0x05, 0x14, 0x18, 0xFF}
+                                                      : activeTheme.text));
+            if (panelFmt) {
+                const D2D1_RECT_F text{button.rect.left + 6.0f, button.rect.top,
+                                       button.rect.right - 6.0f,
+                                       button.rect.bottom};
+                ctx->DrawTextW(button.label.c_str(),
+                               static_cast<UINT32>(button.label.size()),
+                               panelFmt.get(), text, brush.get(),
+                               D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT |
+                                   D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
+        }
         surfInterop->EndDraw();
     }
 
@@ -5078,8 +5510,8 @@ struct NotchRenderer {
         if (!GetCursorPos(&pt)) return;
         ScreenToClient(hwnd, &pt);
         bool inside = IsPointInVisibleNotch(pt.x, pt.y);
-        UpdateTransparentHitState(inside);
-        if (inside) {
+        UpdateTransparentHitState(inside || pressed);
+        if (inside || pressed) {
             OnMouseMove(pt.x, pt.y);
         } else if (hovered) {
             OnMouseLeave();
@@ -5147,6 +5579,7 @@ struct NotchRenderer {
     void ShowNotification(const NotificationItem& item) {
         try {
             currentItem = item;
+            ClosePanel();
             hoverOpen = false;
             hoverSinceTick = GetTickCount64();
             bool wasHidden =
@@ -5446,15 +5879,20 @@ struct NotchRenderer {
 
     }
 
+    void PrepareRetract() {
+        ClosePanel();
+        hovered = false;
+        KillTimer(hwnd, TIMER_EXPIRE);
+        KillTimer(hwnd, TIMER_MORPH_EXPAND);
+        MakeWindowInteractive(false);
+    }
+
     void StartRetract() {
         if (phase == Phase::Hidden || phase == Phase::ClosingOut ||
             phase == Phase::IosRetractToIcon) {
             return;
         }
-        hovered = false;
-        KillTimer(hwnd, TIMER_EXPIRE);
-        KillTimer(hwnd, TIMER_MORPH_EXPAND);
-        MakeWindowInteractive(false);
+        PrepareRetract();
 
         auto s = GetSettingsCopy();
         if (s.animationStyle == AnimationStyle::IosDynamicIsland &&
@@ -5509,12 +5947,13 @@ struct NotchRenderer {
         }
     }
 
-    void CompleteRetractUpward() {
+    void CompleteRetractUpward(bool wholeCard = false) {
         KillTimer(hwnd, TIMER_MORPH_HIDE);
         if (phase == Phase::Hidden || phase == Phase::ClosingOut) return;
         bool alreadyCircle = (phase == Phase::IosRetractToIcon);
         auto s = GetSettingsCopy();
-        bool isMacDrop = (s.animationStyle == AnimationStyle::MacSmoothDrop);
+        bool isMacDrop =
+            wholeCard || s.animationStyle == AnimationStyle::MacSmoothDrop;
         phase = Phase::ClosingOut;
 
         if (isMacDrop) {
@@ -5635,6 +6074,7 @@ struct NotchRenderer {
             ReleaseCapture();
         }
         pressed = false;
+        dragging = false;
         pressGlow = 0.0f;
         KillTimer(hwnd, TIMER_CURSOR_POLL);
         KillTimer(hwnd, TIMER_LIQUID_REFRACT);
@@ -5670,6 +6110,10 @@ struct NotchRenderer {
 
     void OnExpireTimer() {
         KillTimer(hwnd, TIMER_EXPIRE);
+        if (dragging || ReplyInUse()) {
+            SetTimer(hwnd, TIMER_EXPIRE, kPanelMs, nullptr);
+            return;
+        }
         if (!queue.empty()) {
             auto next = std::move(queue.front());
             queue.pop_front();
@@ -5685,7 +6129,9 @@ struct NotchRenderer {
             if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0) {
                 pressed = false;
                 if (GetCapture() == hwnd) ReleaseCapture();
+                EndDrag();
             } else {
+                DragTo(y);
                 float targetW = (phase == Phase::IosIconIn) ? curPillW : curTotalW;
                 float targetH = (phase == Phase::IosIconIn) ? curPillH : curTotalH;
                 float offX = curMarginX + (curTotalW - targetW) * 0.5f;
@@ -5729,6 +6175,8 @@ struct NotchRenderer {
             }
         }
 
+        SetHotButton(ButtonAt(x, y));
+
         // The cursor is polled, so this also runs while it does not move.
         constexpr uint64_t kHoverDelayMs = 180;
         if (GetTickCount64() - hoverSinceTick >= kHoverDelayMs) {
@@ -5736,17 +6184,19 @@ struct NotchRenderer {
         }
     }
 
-    // Switches between the compact card and the one with the whole message.
-    void SetHoverOpen(bool open) {
-        if (open == hoverOpen || phase != Phase::Expanded) return;
+    // Switches between the compact card, the whole message and the message with its buttons.
+    void SetCardState(bool hover, bool panel) {
+        if (phase != Phase::Expanded ||
+            (hover == hoverOpen && panel == panelOpen)) {
+            return;
+        }
         auto s = GetSettingsCopy();
-        if (open && !s.expandOnHover) return;
-
         const float oldLeft = static_cast<float>(frameRect.left) + curMarginX;
         const float oldW = curTotalW;
         const float oldH = curTotalH;
         const float oldR = curRadiusPx;
-        hoverOpen = open;
+        hoverOpen = hover;
+        panelOpen = panel;
         ComputeMetricsAndPlacement(s, true);
         if (std::fabs(curTotalW - oldW) < 0.5f &&
             std::fabs(curTotalH - oldH) < 0.5f) {
@@ -5760,6 +6210,7 @@ struct NotchRenderer {
             DrawShimmerLayer(s);
             DrawIconLayer(currentItem);
             DrawTextLayer(currentItem, s);
+            DrawPanelLayer();
             iconVisual.CenterPoint(
                 {curIconSizePx * 0.5f, curIconSizePx * 0.5f, 0.0f});
             root.CenterPoint({curMarginX + curTotalW * 0.5f, curTopY, 0.0f});
@@ -5774,13 +6225,234 @@ struct NotchRenderer {
                                 curRadiusPx, 340.0f);
             }
         } catch (const winrt::hresult_error& e) {
-            Wh_Log(L"SetHoverOpen WinRT error 0x%08X: %s",
+            Wh_Log(L"SetCardState WinRT error 0x%08X: %s",
                    static_cast<unsigned>(e.code().value), e.message().c_str());
         }
     }
 
+    void SetHoverOpen(bool open) {
+        if (panelOpen || open == hoverOpen) return;
+        if (open && !GetSettingsCopy().expandOnHover) return;
+        SetCardState(open, false);
+    }
+
+    void OpenPanel() {
+        activatorFound = !currentItem.actions.empty() &&
+                         FindToastActivator(currentItem.aumid, activator);
+        SetCardState(true, true);
+        if (panelOpen && replyInput >= 0) {
+            CreateReply();
+        }
+    }
+
+    // Leaves the size of the card to whatever happens next.
+    void ClosePanel() {
+        DestroyReply();
+        panelOpen = false;
+        hotButton = -1;
+        panelVisual.IsVisible(false);
+    }
+
+    void DestroyReply() {
+        KillTimer(hwnd, TIMER_SHOW_REPLY);
+        if (replyWnd) {
+            const bool hadFocus = GetForegroundWindow() == replyWnd;
+            HWND window = replyWnd;
+            replyWnd = nullptr;
+            replyEdit = nullptr;
+            DestroyWindow(window);
+            if (hadFocus && IsWindow(focusBefore)) {
+                SetForegroundWindow(focusBefore);
+            }
+        }
+        if (replyFont) DeleteObject(replyFont);
+        if (replyBrush) DeleteObject(replyBrush);
+        replyFont = nullptr;
+        replyBrush = nullptr;
+        focusBefore = nullptr;
+    }
+
+    void CreateReply() {
+        focusBefore = GetForegroundWindow();
+        const Rgba color = FieldColor();
+        replyBrush = CreateSolidBrush(RGB(color.r, color.g, color.b));
+        replyFont = CreateFontW(-static_cast<int>(std::round(12.5f * scale)), 0, 0,
+                                0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                CLEARTYPE_QUALITY, DEFAULT_PITCH,
+                                L"Segoe UI Variable Text");
+        replyWnd = CreateReplyWindow(hwnd);
+        if (!replyWnd) return;
+
+        // Room for one line, in the middle of the box and clear of its round corners.
+        const float inset = 10.0f;
+        const float line = 19.0f;
+        const float x = static_cast<float>(frameRect.left) + curMarginX + curShPx +
+                        (replyRect.left + inset) * scale;
+        const float y = static_cast<float>(frameRect.top) + curTopY +
+                        ((replyRect.top + replyRect.bottom - line) * 0.5f) * scale;
+        const int width = static_cast<int>(
+            (replyRect.right - replyRect.left - 2.0f * inset) * scale);
+        const int height = static_cast<int>(std::ceil(line * scale));
+        SetWindowPos(replyWnd, HWND_TOPMOST, static_cast<int>(std::round(x)),
+                     static_cast<int>(std::round(y)), width, height,
+                     SWP_NOACTIVATE);
+
+        const auto isRtl = [](const std::wstring& text) {
+            return std::any_of(text.begin(), text.end(), [](wchar_t c) {
+                return c >= 0x0590 && c <= 0x08FF;
+            });
+        };
+        const bool rtl = isRtl(currentItem.title) || isRtl(currentItem.body);
+        replyEdit = CreateWindowExW(
+            rtl ? WS_EX_RTLREADING : 0, L"EDIT", L"",
+            WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL | (rtl ? ES_RIGHT : ES_LEFT), 0,
+            0, width, height, replyWnd, nullptr, nullptr, nullptr);
+        if (!replyEdit) return;
+        SendMessageW(replyEdit, WM_SETFONT, reinterpret_cast<WPARAM>(replyFont),
+                     FALSE);
+        const auto& hint =
+            currentItem.inputs[static_cast<size_t>(replyInput)].placeholder;
+        constexpr UINT kSetCueBanner = 0x1501;
+        SendMessageW(replyEdit, kSetCueBanner, TRUE,
+                     reinterpret_cast<LPARAM>(!hint.empty()       ? hint.c_str()
+                                              : IsArabicWindows() ? L"اكتب ردا"
+                                                                  : L"Reply"));
+        SubclassReplyEdit(replyEdit);
+        // The card is still growing.
+        SetTimer(hwnd, TIMER_SHOW_REPLY, 260, nullptr);
+    }
+
+    void ShowReply() {
+        KillTimer(hwnd, TIMER_SHOW_REPLY);
+        if (!replyWnd) return;
+        ShowWindow(replyWnd, SW_SHOW);
+        SetForegroundWindow(replyWnd);
+        SetFocus(replyEdit);
+    }
+
+    // Nobody wants to lose a half written answer to a timer.
+    bool ReplyInUse() const {
+        return replyEdit && (GetFocus() == replyEdit ||
+                             GetWindowTextLengthW(replyEdit) > 0);
+    }
+
+    int ButtonAt(int x, int y) const {
+        if (!panelOpen) return -1;
+        const float left = (static_cast<float>(x) - curMarginX - curShPx) / scale;
+        const float top = (static_cast<float>(y) - curTopY) / scale;
+        for (size_t i = 0; i < panelButtons.size(); ++i) {
+            const auto& rect = panelButtons[i].rect;
+            if (left >= rect.left && left < rect.right && top >= rect.top &&
+                top < rect.bottom) {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    }
+
+    void SetHotButton(int button) {
+        if (button == hotButton) return;
+        hotButton = button;
+        if (panelOpen) DrawPanelLayer();
+    }
+
+    void InvokeButton(const PanelButton& button) {
+        if (button.command == PanelCommand::Dismiss) {
+            SwipeAway();
+            return;
+        }
+        const NotificationItem item = currentItem;
+        if (button.command == PanelCommand::Open) {
+            DismissOrAdvance();
+            ActivateNotificationTarget(item);
+            return;
+        }
+        InvokeAction(button.action);
+    }
+
+    void InvokeAction(size_t index) {
+        if (index >= currentItem.actions.size()) return;
+        const NotificationItem item = currentItem;
+        const ToastAction& action = item.actions[index];
+        if (_wcsicmp(action.activationType.c_str(), L"protocol") == 0) {
+            DismissOrAdvance();
+            ShellExecuteW(nullptr, L"open", action.arguments.c_str(), nullptr,
+                          nullptr, SW_SHOWNORMAL);
+            return;
+        }
+
+        std::vector<ToastInput> inputs = item.inputs;
+        const bool isReply = replyInput >= 0 && index == replyAction;
+        if (replyInput >= 0 && replyEdit) {
+            std::wstring text(
+                static_cast<size_t>(GetWindowTextLengthW(replyEdit)) + 1, L'\0');
+            text.resize(static_cast<size_t>(GetWindowTextW(
+                replyEdit, text.data(), static_cast<int>(text.size()))));
+            if (isReply && Trim(text).empty()) {
+                ShowReply();
+                return;
+            }
+            inputs[static_cast<size_t>(replyInput)].value = std::move(text);
+        }
+        if (SendToastActivation(activator, item.aumid, action.arguments, inputs)) {
+            DismissOrAdvance();
+        } else if (isReply) {
+            // The text stays, so it can be sent again or copied.
+            MessageBeep(MB_ICONWARNING);
+        } else {
+            DismissOrAdvance();
+            ActivateNotificationTarget(item);
+        }
+    }
+
+    // The card follows the cursor upwards and resists a pull downwards.
+    void DragTo(int y) {
+        if (phase != Phase::Expanded) return;
+        const float moved = static_cast<float>(y - pressClientY);
+        constexpr float kSlack = 5.0f;
+        if (!dragging && std::fabs(moved) < kSlack * scale) return;
+        if (!dragging) {
+            dragging = true;
+            if (replyWnd) ShowWindow(replyWnd, SW_HIDE);
+        }
+        dragOffset = moved < 0.0f ? moved : std::min(moved * 0.25f, 14.0f * scale);
+        island.StopAnimation(L"Offset");
+        island.Offset({curMarginX, curTopY + dragOffset, 0.0f});
+    }
+
+    // Returns whether there was a drag, which must not count as a click.
+    bool EndDrag() {
+        if (!dragging) return false;
+        dragging = false;
+        constexpr float kFar = 18.0f;
+        constexpr float kFlick = 7.0f;
+        constexpr uint64_t kFlickMs = 220;
+        const bool quick = GetTickCount64() - pressTick < kFlickMs;
+        if (dragOffset < -(quick ? kFlick : kFar) * scale) {
+            SwipeAway();
+            return true;
+        }
+        island.StartAnimation(
+            L"Offset", Spring3({curMarginX, curTopY, 0.0f},
+                               SPRING_PERIOD_HOVER_100NS, 0.7f));
+        if (replyWnd) SetTimer(hwnd, TIMER_SHOW_REPLY, 200, nullptr);
+        return true;
+    }
+
+    void SwipeAway() {
+        if (!queue.empty()) {
+            DismissOrAdvance();
+            return;
+        }
+        if (phase != Phase::Expanded) return;
+        PrepareRetract();
+        CompleteRetractUpward(true);
+    }
+
     void OnMouseLeave() {
-        if (!hovered && !pressed) return;
+        if (dragging || (!hovered && !pressed)) return;
+        SetHotButton(-1);
         hovered = false;
         pressed = false;
         closeBtnHovered = false;
@@ -5800,8 +6472,10 @@ struct NotchRenderer {
         }
         if (phase == Phase::Expanded || phase == Phase::IosIconIn) {
             if (s.pauseOnHover) {
-                UINT waitMs = static_cast<UINT>(
-                    std::clamp<uint64_t>(remainingMsOnPause, 700, 30000));
+                UINT waitMs =
+                    panelOpen ? kPanelMs
+                              : static_cast<UINT>(std::clamp<uint64_t>(
+                                    remainingMsOnPause, 700, 30000));
                 expireAtTick = GetTickCount64() + waitMs;
                 SetTimer(hwnd, TIMER_EXPIRE, waitMs, nullptr);
             }
@@ -5823,6 +6497,9 @@ struct NotchRenderer {
         if (!IsPointInVisibleNotch(x, y)) return;
         auto s = GetSettingsCopy();
         pressed = true;
+        pressClientY = y;
+        pressTick = GetTickCount64();
+        dragOffset = 0.0f;
         SetCapture(hwnd);
         float targetW = (phase == Phase::IosIconIn) ? curPillW : curTotalW;
         float offX = curMarginX + (curTotalW - targetW) * 0.5f;
@@ -5846,6 +6523,7 @@ struct NotchRenderer {
         if (GetCapture() == hwnd) {
             ReleaseCapture();
         }
+        if (EndDrag()) return;
         if (phase != Phase::Expanded && phase != Phase::IosIconIn) return;
         if (!IsPointInVisibleNotch(x, y)) {
             if (wasPressed && GetSettingsCopy().liquidGlass) {
@@ -5855,6 +6533,15 @@ struct NotchRenderer {
                             SPRING_DAMPING_LIQUID_HOVER));
             }
             return;
+        }
+        if (panelOpen) {
+            const int button = ButtonAt(x, y);
+            if (button >= 0) {
+                InvokeButton(panelButtons[static_cast<size_t>(button)]);
+                return;
+            }
+            // Clicks next to the buttons are misses, not a wish to open the app.
+            if (static_cast<float>(y) - curTopY > curTextHDip * scale) return;
         }
         bool clickedClose = false;
         auto s = GetSettingsCopy();
@@ -5874,9 +6561,13 @@ struct NotchRenderer {
     }
 
     void OnRightClick(int x, int y) {
-        if (phase != Phase::Expanded && phase != Phase::IosIconIn) return;
-        if (!IsPointInVisibleNotch(x, y)) return;
-        DismissOrAdvance();
+        if (phase != Phase::Expanded || !IsPointInVisibleNotch(x, y)) return;
+        if (panelOpen) {
+            DestroyReply();
+            SetCardState(GetSettingsCopy().expandOnHover, false);
+        } else {
+            OpenPanel();
+        }
     }
 };
 
@@ -5990,6 +6681,7 @@ LRESULT CALLBACK NotchWndProc(HWND hWnd,
             }
             if (g_renderer) {
                 if (wParam == TIMER_EXPIRE) g_renderer->OnExpireTimer();
+                if (wParam == TIMER_SHOW_REPLY) g_renderer->ShowReply();
                 if (wParam == TIMER_SETTLE_FALLBACK) g_renderer->FinishHide();
                 if (wParam == TIMER_MORPH_EXPAND &&
                     g_renderer->phase == NotchRenderer::Phase::IosIconIn) {
@@ -6041,6 +6733,7 @@ LRESULT CALLBACK NotchWndProc(HWND hWnd,
         case WM_CAPTURECHANGED:
             if (g_renderer && g_renderer->pressed) {
                 g_renderer->pressed = false;
+                g_renderer->EndDrag();
                 if (GetSettingsCopy().liquidGlass &&
                     g_renderer->phase == NotchRenderer::Phase::Expanded) {
                     g_renderer->root.StartAnimation(
@@ -6065,6 +6758,83 @@ LRESULT CALLBACK NotchWndProc(HWND hWnd,
         default:
             return DefWindowProcW(hWnd, msg, wParam, lParam);
     }
+}
+
+WNDPROC g_editProc = nullptr;
+
+LRESULT CALLBACK ReplyEditProc(HWND edit, UINT msg, WPARAM wParam, LPARAM lParam) {
+    // Handled keys must not reach the edit control as characters, it would beep.
+    if (msg == WM_CHAR && (wParam == VK_RETURN || wParam == VK_ESCAPE)) return 0;
+    if (msg == WM_KEYDOWN && g_renderer) {
+        if (wParam == VK_RETURN) {
+            g_renderer->InvokeAction(g_renderer->replyAction);
+            return 0;
+        }
+        if (wParam == VK_ESCAPE) {
+            g_renderer->SwipeAway();
+            return 0;
+        }
+    }
+    return CallWindowProcW(g_editProc, edit, msg, wParam, lParam);
+}
+
+void SubclassReplyEdit(HWND edit) {
+    g_editProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(
+        edit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(ReplyEditProc)));
+}
+
+LRESULT CALLBACK ReplyWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+        case WM_CTLCOLOREDIT:
+            if (g_renderer && g_renderer->replyBrush) {
+                const HDC dc = reinterpret_cast<HDC>(wParam);
+                const Rgba back = g_renderer->FieldColor();
+                const Rgba text = g_renderer->activeTheme.text;
+                SetBkColor(dc, RGB(back.r, back.g, back.b));
+                SetTextColor(dc, RGB(text.r, text.g, text.b));
+                return reinterpret_cast<LRESULT>(g_renderer->replyBrush);
+            }
+            break;
+        case WM_ERASEBKGND:
+            if (g_renderer && g_renderer->replyBrush) {
+                RECT area{};
+                GetClientRect(hWnd, &area);
+                FillRect(reinterpret_cast<HDC>(wParam), &area,
+                         g_renderer->replyBrush);
+                return 1;
+            }
+            break;
+        case WM_CLOSE:
+            return 0;
+    }
+    return DefWindowProcW(hWnd, msg, wParam, lParam);
+}
+
+// The box has to lie in the same band as the notification, otherwise it ends up below it.
+HWND CreateReplyWindow(HWND owner) {
+    using CreateInBand_t = HWND(WINAPI*)(DWORD, LPCWSTR, LPCWSTR, DWORD, int, int,
+                                         int, int, HWND, HMENU, HINSTANCE, PVOID,
+                                         DWORD);
+    using GetBand_t = BOOL(WINAPI*)(HWND, DWORD*);
+    const HMODULE user = GetModuleHandleW(L"user32.dll");
+    const auto createInBand = reinterpret_cast<CreateInBand_t>(
+        GetProcAddress(user, "CreateWindowInBand"));
+    const auto getBand = reinterpret_cast<GetBand_t>(
+        GetProcAddress(user, "GetWindowBand"));
+    const auto module = reinterpret_cast<HINSTANCE>(
+        GetWindowLongPtrW(owner, GWLP_HINSTANCE));
+    constexpr DWORD kExStyle = WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
+    constexpr DWORD kDesktopBand = 1;
+
+    HWND window = nullptr;
+    DWORD band = 0;
+    if (createInBand && getBand && getBand(owner, &band) && band > kDesktopBand) {
+        window = createInBand(kExStyle, kReplyWndClass, L"", WS_POPUP, 0, 0, 10, 10,
+                              owner, nullptr, module, nullptr, band);
+    }
+    return window ? window
+                  : CreateWindowExW(kExStyle, kReplyWndClass, L"", WS_POPUP, 0, 0,
+                                    10, 10, owner, nullptr, module, nullptr);
 }
 
 struct DispatcherQueueOptionsCompat {
@@ -6133,6 +6903,13 @@ DWORD WINAPI UiThreadProc(LPVOID) {
         return 0;
     }
 
+    WNDCLASSEXW replyClass{sizeof(replyClass)};
+    replyClass.lpfnWndProc = ReplyWndProc;
+    replyClass.hInstance = selfMod;
+    replyClass.hCursor = LoadCursorW(nullptr, IDC_IBEAM);
+    replyClass.lpszClassName = kReplyWndClass;
+    RegisterClassExW(&replyClass);
+
     using CreateWindowInBand_t =
         HWND(WINAPI*)(DWORD, LPCWSTR, LPCWSTR, DWORD, int, int, int, int, HWND,
                       HMENU, HINSTANCE, PVOID, DWORD);
@@ -6161,6 +6938,7 @@ DWORD WINAPI UiThreadProc(LPVOID) {
     if (!hwnd) {
         Wh_Log(L"Failed to create Notify Enhanced window");
         UnregisterClassW(kNotchWndClass, selfMod);
+        UnregisterClassW(kReplyWndClass, selfMod);
         cleanupCore();
         return 0;
     }
@@ -6184,6 +6962,7 @@ DWORD WINAPI UiThreadProc(LPVOID) {
         delete renderer;
         DestroyWindow(hwnd);
         UnregisterClassW(kNotchWndClass, selfMod);
+        UnregisterClassW(kReplyWndClass, selfMod);
         cleanupCore();
         return 0;
     }
@@ -6248,9 +7027,11 @@ DWORD WINAPI UiThreadProc(LPVOID) {
     g_soundPlayer = nullptr;
     soundPlayer->Shutdown();
     delete soundPlayer;
+    renderer->ClosePanel();
     delete renderer;
     DestroyWindow(hwnd);
     UnregisterClassW(kNotchWndClass, selfMod);
+    UnregisterClassW(kReplyWndClass, selfMod);
     cleanupCore();
     return 0;
 }

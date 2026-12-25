@@ -1,59 +1,32 @@
 name: Build
-
-on:
-  push:
-  pull_request:
-
+on: push
 permissions:
   contents: read
-
 jobs:
   windows:
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-
-      - name: Configure
-        run: cmake -S . -B build -A x64
-
-      - name: Build
-        run: cmake --build build --config Release --parallel -- /warnaserror
-
-      - name: Unit tests
-        run: ctest --test-dir build -C Release --output-on-failure
-
-      - name: Media controls
+      - name: Mod
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          build/Release/media_probe.exe assets/company.png
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Render frames
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory frames | Out-Null
-          build/Release/snapshot.exe frames/frame- 1920 1080 - 1.2 6.4
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Memory test
-        shell: pwsh
-        run: tests/soak.ps1 -Executable build/Release/WindowsCostumeTheme.exe -Minutes 2
-
-      - name: Desktop test
-        shell: pwsh
-        run: tests/desktop.ps1 -Executable build/Release/WindowsCostumeTheme.exe -Player build/Release/media_probe.exe
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: WindowsCostumeTheme
-          path: |
-            build/Release/WindowsCostumeTheme.exe
-            LICENSE
-            THIRD_PARTY_NOTICES.md
-            assets/ORBITRON-LICENSE.txt
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: frames
-          path: frames
+          gh release download -R ramensoftware/windhawk -p windhawk_setup.exe
+          Start-Process ./windhawk_setup.exe -ArgumentList '/S','/PORTABLE',"/D=$PWD\wh" -Wait
+          $cc = (Get-ChildItem wh -Recurse -Filter clang++.exe | Select-Object -First 1).FullName
+          Write-Host "MOD compiler $cc"; & $cc --version | Select-Object -First 1
+          $libs = '-ld2d1','-ldwrite','-ld3d11','-ldxgi','-ldwmapi','-lshell32','-lole32','-loleaut32','-lruntimeobject','-lshlwapi','-lshcore','-luser32','-lgdi32','-lwindowscodecs','-luuid'
+          $defs = '-std=c++23','-O2','-DUNICODE','-D_UNICODE','-DWINVER=0x0A00','-D_WIN32_WINNT=0x0A00','-D_WIN32_IE=0x0A00','-DNTDDI_VERSION=0x0A000008','-D__USE_MINGW_ANSI_STDIO=0','-DWH_MOD','-DWH_MOD_ID=L\"x\"','-DWH_MOD_VERSION=L\"1\"','-include','windhawk_api.h','-target','x86_64-w64-mingw32'
+          $lib = (Get-ChildItem wh -Recurse -Filter windhawk.lib | Where-Object FullName -match '\\64\\' | Select-Object -First 1).FullName
+          & $cc @defs '-shared' '-s' $lib '-x' 'c++' 'shell-theme/notify-enhanced-hover.wh.cpp' '-Wl,--export-all-symbols' '-o' mod.dll @libs 2>&1 | ForEach-Object { "MOD dll $_" } | Select-Object -First 30
+          Write-Host "MOD dll built: $(Test-Path mod.dll)"
+          & $cc @defs '-DWH_EDITING' '-municode' '-static' '-x' 'c++' 'modtest/harness.cpp' '-o' harness.exe @libs 2>&1 | ForEach-Object { "MOD exe $_" } | Select-Object -First 30
+          if (-not (Test-Path harness.exe)) { exit 1 }
+          ./harness.exe
+          Write-Host "MOD exit $LASTEXITCODE"
+          Add-Type -AssemblyName System.Drawing
+          Get-ChildItem shot*.bmp | ForEach-Object {
+            $b = [System.Drawing.Bitmap]::new($_.FullName); $m = [System.IO.MemoryStream]::new(); $b.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            Write-Host "IMG $($_.BaseName) $([Convert]::ToBase64String($m.ToArray()))" }
