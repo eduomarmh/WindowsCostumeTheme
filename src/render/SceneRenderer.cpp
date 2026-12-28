@@ -544,7 +544,7 @@ void SceneRenderer::CollectLedges() {
         for (auto& point : rail) {
             point.y -= kRailOffset;
         }
-        add(rail, 17.0f, &railSnow_);
+        add(rail, 36.0f, &railSnow_);
     }
     for (auto& [snow, field] : windowPiles_) {
         add(flat(snow.left, snow.right, snow.top), 34.0f, &field, snow.amount, static_cast<float>(snow.id % 97));
@@ -651,21 +651,21 @@ void SceneRenderer::DrawDrifts(const SnowLedge& ledge) {
     context_->Draw(4, 0);
 }
 
-void SceneRenderer::DrawBodies() {
-    if (!balls_.Any()) {
+void SceneRenderer::DrawBodies(bool carried) {
+    if (carried ? !balls_.Carried() : !balls_.Any()) {
         return;
     }
     BodyConstants constants{};
     const float opacity = settings_.winter ? 1.0f : snowCover_;
-    // Heaps come first, so a ball that is taken out of one stays visible.
+    // Heaps come last, so the balls lie in them.
     std::array<const SnowBody*, Snowballs::kCapacity> order{};
     std::transform(balls_.All().begin(), balls_.All().end(), order.begin(), [](const SnowBody& body) { return &body; });
-    std::stable_partition(order.begin(), order.end(), [](const SnowBody* body) { return body->IsHeap(); });
+    std::stable_partition(order.begin(), order.end(), [](const SnowBody* body) { return !body->IsHeap(); });
     for (std::size_t i = 0; i < order.size(); ++i) {
         const SnowBody& body = *order[i];
         auto& out = constants.bodies[i];
         out = {body.base.x, body.base.y, body.IsSnowman() ? body.Lean() : body.turn, body.look, {}, static_cast<float>(body.balls), body.settled,
-               body.alive ? opacity : 0.0f, body.seed, body.grounded ? 1.0f : 0.0f};
+               body.alive && carried == (&body == balls_.Carried()) ? opacity : 0.0f, body.seed, body.buried};
         if (body.IsHeap()) {
             out.shape[0] = body.pile.Width();
             out.shape[1] = body.pile.Peak();
@@ -837,6 +837,7 @@ void SceneRenderer::Render(ID3D11RenderTargetView* target, const FrameInput& inp
         DrawSnowCap(name_, 4.6f, 9.0f, nameLook.reveal);
     }
     drawSnow([this] {
+        DrawBodies(false);
         for (const auto& ledge : ledges_) {
             if (!ledge.onCard) {
                 DrawDrifts(ledge);
@@ -851,7 +852,7 @@ void SceneRenderer::Render(ID3D11RenderTargetView* target, const FrameInput& inp
                 DrawDrifts(ledge);
             }
         }
-        DrawBodies();
+        DrawBodies(true);
         DrawPool(clumps_, flakePixel_.Get(), premultiplied_.Get());
         DrawPool(sparks_, sparkPixel_.Get(), additive_.Get());
         DrawFlakes(true);

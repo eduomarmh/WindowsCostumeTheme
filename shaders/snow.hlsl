@@ -180,7 +180,7 @@ float4 PsDrift(Varyings i) : SV_Target
     float slope = abs(after - before) / (2.0 * span);
     float bed = (before + after + 2.0 * surface) * 0.25;
     float hills = 0.50 + 0.62 * SmoothNoise(along / 74.0 + shapeSeed * 13.0) + 0.26 * SmoothNoise(along / 23.0 + shapeSeed * 7.0);
-    float dunes = lerp(1.0, 0.15 + 1.9 * SmoothNoise(along / 210.0 + shapeSeed * 4.0), saturate((right - left - 1400.0) / 400.0));
+    float dunes = lerp(1.0, 0.55 + 1.1 * SmoothNoise(along / 210.0 + shapeSeed * 4.0), saturate((right - left - 1400.0) / 400.0));
     float level = Level(along / max(right - left, 1.0));
     float height = depth * amount * level * dunes * hills * rounded / (1.0 + slope * 1.4);
     float lip = (1.5 + 6.5 * SmoothNoise(along / 15.0 + shapeSeed * 3.0)) * saturate(amount * 1.6) * saturate(level * 1.4) * rounded;

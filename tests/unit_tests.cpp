@@ -523,6 +523,61 @@ void HeapsAreTakenApart() {
     CHECK(std::none_of(end.begin(), end.end(), [](const SnowBody& body) { return body.IsHeap(); }));
 }
 
+void BallsSinkIntoLooseSnow() {
+    const auto depth = [](float from, float speed) {
+        Winter winter;
+        const SnowBody heap = winter.Stack({60, 58, 50, 45})[0];
+        SnowBody* ball = winter.balls.Add({heap.base.x, heap.base.y - heap.pile.At(0) - from}, 30);
+        ball->velocity.y = speed;
+        winter.Run(1.5f);
+        const auto alive = winter.Alive();
+        const auto snow = std::find_if(alive.begin(), alive.end(), [](const SnowBody& body) { return body.IsHeap(); });
+        const auto lying = std::find_if(alive.begin(), alive.end(), [](const SnowBody& body) { return !body.IsHeap(); });
+        CHECK(alive.size() == 2 && lying->grounded);
+        return lying->base.y - (snow->base.y - snow->pile.At(lying->base.x - snow->base.x));
+    };
+    const float gentle = depth(5, 0);
+    const float thrown = depth(300, 1700);
+    CHECK(gentle > 5.0f && gentle < 20.0f);
+    CHECK(thrown > 24.0f && thrown < 45.0f);
+
+    // A thrown ball piles the snow up around it, a rolling one leaves a packed track.
+    Winter winter;
+    winter.balls.Add({1400, 300}, 40)->velocity.y = 1600;
+    winter.Run(0.8f);
+    CHECK(winter.Alive().size() == 1 && winter.field.At(1400, 2752) > 1.2f);
+    CHECK(winter.Alive()[0].buried > 17.0f);
+    winter.Run(0.1f);
+    CHECK(winter.Alive()[0].buried < winter.Alive()[0].radii[0]);
+
+    Winter rolling;
+    rolling.balls.Add({1000, 1000}, 40)->velocity.x = 900;
+    rolling.Run(0.6f);
+    CHECK(rolling.field.At(1200, 2752) < 0.8f && rolling.field.At(1200, 2752) > 0.4f);
+}
+
+void HeapsCarryBallsAndSnowmen() {
+    Winter winter;
+    const SnowBody heap = winter.Stack({60, 58, 50, 45})[0];
+    winter.balls.Add({heap.base.x, 500}, 34);
+    winter.Run(1.5f);
+    winter.balls.Add({heap.base.x, 500}, 26);
+    winter.Run(1.5f);
+    const auto alive = winter.Alive();
+    const auto snowman = std::find_if(alive.begin(), alive.end(), [](const SnowBody& body) { return body.IsSnowman(); });
+    CHECK(snowman != alive.end() && snowman->base.y < heap.base.y - 40.0f);
+
+    // It comes down with the snow below it.
+    for (int i = 0; i < 4; ++i) {
+        winter.Sweep(heap.base.x - 300, heap.base.x + 300, 700);
+        winter.Sweep(heap.base.x + 300, heap.base.x - 300, 700);
+    }
+    winter.Run(1.0f);
+    const auto after = winter.Alive();
+    const auto lowered = std::find_if(after.begin(), after.end(), [](const SnowBody& body) { return body.IsSnowman(); });
+    CHECK(lowered != after.end() && lowered->base.y > heap.base.y - 30.0f);
+}
+
 void HeapsLookLikeWhatFellDown() {
     const auto collapse = [](std::initializer_list<float> radii, int earlier) {
         Winter winter;
@@ -684,6 +739,8 @@ int main() {
     BallsAreLiftedAndDropped();
     SnowmenAreTakenApartFromTheTop();
     HeapsAreTakenApart();
+    BallsSinkIntoLooseSnow();
+    HeapsCarryBallsAndSnowmen();
     HeapsLookLikeWhatFellDown();
     PilesKeepTheirSnow();
     ManyBallsStayInOrder();

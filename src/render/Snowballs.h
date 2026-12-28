@@ -26,6 +26,8 @@ struct SnowBody {
     float settled = 1;             // 0..1, recovers after a change of shape.
     float seed = 0;
     float age = 0;
+    float sunk = 0.3f;    // How deep it lies in loose snow, as a share of the lowest radius.
+    float buried = 0;     // Height of the snow in front of it.
     bool alive = false;
     bool grounded = false;
     bool pushed = false;
@@ -68,6 +70,7 @@ public:
     bool Lift(Point position) noexcept;
     void Carry(Point position) noexcept;
     void Release() noexcept;
+    const SnowBody* Carried() const noexcept { return held_; }
     bool Carrying() const noexcept { return held_ != nullptr || pulled_ != nullptr; }
 
 private:
@@ -83,7 +86,8 @@ private:
 
     struct Frame {
         std::span<const SnowLedge> ledges;
-        float snowShare;
+        float snowShare;  // For gathering, never too little to play with.
+        float cover;      // As it is drawn.
         Box area;
         ParticlePool& powder;
     };
@@ -92,13 +96,22 @@ private:
     void Gather(const Frame& frame, float seconds, Point from, Point to) noexcept;
     void PushWithPointer(std::size_t index, float seconds, Point pointer) noexcept;
     void Dig(const Frame& frame, SnowBody& heap, float seconds, Point pointer) noexcept;
+    // What a body lands on: a ledge, and maybe a heap of loose snow on it.
+    struct Ground {
+        const SnowLedge* ledge = nullptr;
+        SnowBody* heap = nullptr;
+        float floor = 0;  // Of the ledge.
+        float top = 0;    // Of the snow.
+    };
+
+    Ground GroundAt(const Frame& frame, const SnowBody& body, float x, float previousY) noexcept;
     void Fall(const Frame& frame, SnowBody& body, float seconds, Point previous) noexcept;
+    void Land(const Frame& frame, SnowBody& body, const Ground& ground, float speed) noexcept;
     void Collide(SnowBody& a, SnowBody& b, ParticlePool& powder) noexcept;
     bool MeetSnowmen(SnowBody& ball, Point from, ParticlePool& powder) noexcept;
     void StopAt(SnowBody& obstacle, SnowBody& ball, float side, float closing, ParticlePool& powder) noexcept;
     void Stack(SnowBody& lower, SnowBody& upper, ParticlePool& powder) noexcept;
     void Collapse(SnowBody& body, std::span<const float> radii, float direction, ParticlePool& powder) noexcept;
-    void Burst(SnowBody& body, ParticlePool& powder) noexcept;
     void ShapeHeap(SnowBody& heap, float seconds) noexcept;
     SnowBody* FreeSlot() noexcept;
     float Random() noexcept;

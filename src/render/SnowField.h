@@ -16,7 +16,8 @@ public:
     float Push(float from, float to, float length, float radius) noexcept;
 
     // Removes a share of the snow around a position. Returns how much was taken, relative to an untouched layer.
-    float Take(float position, float length, float radius, float share) noexcept;
+    // Snow below the floor level stays.
+    float Take(float position, float length, float radius, float share, float floor = 0.0f) noexcept;
 
     // Spreads snow around a position. The amount is measured like the result of Take.
     void Add(float position, float length, float radius, float amount) noexcept;

@@ -106,7 +106,8 @@ private:
     void DrawParticles();
     void DrawFlakes(bool nearLayer);
     void DrawDrifts(const SnowLedge& ledge);
-    void DrawBodies();
+    // The carried ball is in front of everything, all others stand in the snow.
+    void DrawBodies(bool carried);
     void DrawPool(const ParticlePool& pool, ID3D11PixelShader* shader, ID3D11BlendState* blend);
     void ReactToInput(const FrameInput& input, float seconds);
     void CollectLedges();

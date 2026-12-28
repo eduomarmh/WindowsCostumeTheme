@@ -4,7 +4,7 @@ struct Body
 {
     float4 place;  // xy where it touches the ground, z rolling angle or lean of a snowman, w where a snowman looks
     float4 shape;  // radii from the bottom up, or width and height of a heap; w number of balls, 0 for a heap
-    float4 state;  // x settled, y opacity, z seed, w 1 while it stands on something
+    float4 state;  // x settled, y opacity, z seed, w height of the snow in front of it
 };
 
 cbuffer Bodies : register(b2)
@@ -284,9 +284,14 @@ float4 PsBody(Varyings i) : SV_Target
         half = i.shape.x;
     }
 
+    // Snow throws light on what stands in it, so there is no edge where both meet.
+    float above = i.local.y - i.state.w;
+    float merge = step(0.5, half) * step(0.5, i.state.w) * exp(-max(above, 0.0) / max(half * 0.34, 5.0));
+    image.rgb = lerp(image.rgb, kSnowLight * 0.93 * image.a, merge * 0.8);
+
     // A soft shadow keeps the body on the ground.
     float2 ground = i.local / float2(max(half, 1.0) * 0.85, 5.0);
-    float shadow = 0.42 * exp(-dot(ground, ground) * 1.4) * step(0.5, half) * i.state.w;
+    float shadow = 0.42 * exp(-dot(ground, ground) * 1.4) * step(0.5, half) * step(0.5, i.state.w);
     image.a += shadow * (1.0 - image.a);
     return image * i.state.y;
 }

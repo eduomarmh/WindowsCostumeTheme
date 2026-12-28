@@ -22,6 +22,20 @@ constexpr float kFriction = 1.0f;
 constexpr float kRollingLoss = 220.0f;
 constexpr float kStickToSlope = 12.0f;
 constexpr float kStepUp = 14.0f;
+constexpr float kStickToHeap = 30.0f;
+
+// Depths are shares of the radius.
+constexpr float kGentleDepth = 0.30f;  // Of a ball that rolls or is put down.
+constexpr float kDeepest = 1.0f;       // Of a ball that comes down at full speed.
+constexpr float kMostBuried = 1.25f;
+constexpr float kClimbSpeed = 260.0f;
+constexpr float kCrawl = 40.0f;
+constexpr float kHeapLoss = 600.0f;
+constexpr float kHoldingSlope = 1.1f;  // Loose snow keeps a ball from rolling down by itself.
+constexpr float kMostCovered = 0.9f;
+constexpr float kDriftHeight = 0.7f;
+constexpr float kDriftSpeed = 0.7f;    // Levels per second.
+constexpr float kTrackFloor = 0.45f;   // Level of the packed snow in the track of a ball.
 
 constexpr float kPointerRadius = 10.0f;
 constexpr float kPointerMargin = 10.0f;
@@ -53,7 +67,7 @@ constexpr float kStraySeconds = 12.0f;
 constexpr float kStrayMelting = 9.0f;
 constexpr float kThinSnow = 0.7f;      // Share of a full layer that a ball finds even in light snow.
 constexpr float kTrackSnow = 0.3f;     // What is left for it on its own track.
-constexpr float kSnowPacking = 1.5f;
+constexpr float kSnowPacking = 0.9f;
 constexpr float kHeapLooseness = 1.25f;  // Loose snow takes more room than a ball.
 constexpr float kHeapSeconds = 240.0f;
 constexpr float kSmallestHeap = 1600.0f;
@@ -339,7 +353,7 @@ void Snowballs::Advance(float seconds, std::span<const SnowLedge> ledges, float 
     if (seconds <= 0.0f) {
         return;
     }
-    const Frame frame{ledges, std::max(snowShare, kThinSnow), area, powder};
+    const Frame frame{ledges, std::max(snowShare, kThinSnow), snowShare, area, powder};
     const bool moving = pointer && previous;
     const Point travel = moving ? Point{pointer->x - previous->x, pointer->y - previous->y} : Point{};
     // A jump means that the pointer was somewhere else in between.
@@ -438,6 +452,10 @@ void Snowballs::Step(const Frame& frame, float seconds, std::optional<Point> poi
             }
         }
     }
+    // A crowded corner must not press anybody out of the picture.
+    for (auto& body : bodies_) {
+        body.base.x = std::clamp(body.base.x, frame.area.left, frame.area.Right());
+    }
 }
 
 // The pointer only gives a ball speed, it does not hold it. The ball may run ahead or fall behind, and a large one is
@@ -506,7 +524,8 @@ void Snowballs::Dig(const Frame& frame, SnowBody& heap, float seconds, Point poi
     }
     if (dug_ > Area(kDugBall)) {
         dug_ = 0.0f;
-        if (SnowBody* ball = Add({pointer.x + side * (kDugBall + kPointerRadius), heap.base.y}, kDugBall)) {
+        const float start = pointer.x + side * (kDugBall + kPointerRadius);
+        if (SnowBody* ball = Add({start, heap.base.y - HeapHeight(heap, start) * 0.7f}, kDugBall)) {
             ball->grounded = true;
             ball->velocity.x = std::clamp(pointerSpeed_.x, -kPushLimit, kPushLimit);
             contacts_[static_cast<std::size_t>(ball - bodies_.data())].push = side;
@@ -522,6 +541,39 @@ void Snowballs::Dig(const Frame& frame, SnowBody& heap, float seconds, Point poi
     }
 }
 
+Snowballs::Ground Snowballs::GroundAt(const Frame& frame, const SnowBody& body, float x, float previousY) noexcept {
+    Ground ground;
+    for (const auto& ledge : frame.ledges) {
+        if (!ledge.solid || x < ledge.Left() || x > ledge.Left() + ledge.Length()) {
+            continue;
+        }
+        const float y = ledge.Height(x);
+        if (previousY <= y + kStepUp && (!ground.ledge || y < ground.floor)) {
+            ground = {&ledge, nullptr, y, y};
+        }
+    }
+    if (!ground.ledge || body.IsHeap()) {
+        return ground;
+    }
+    const float ledgeY = ground.floor;
+    if (ground.ledge->field) {
+        // A small ball does not reach the floor of deep snow, otherwise it could not be seen.
+        const float level = ground.ledge->field->At(x - ground.ledge->Left(), ground.ledge->Length());
+        const float thickness = level * ground.ledge->depth * ground.ledge->amount * frame.cover;
+        ground.floor -= std::max(thickness - body.radii[0] * kMostCovered, 0.0f);
+        ground.top = ground.floor;
+    }
+    for (auto& heap : bodies_) {
+        const bool here = heap.alive && heap.IsHeap() && std::fabs(heap.base.y - ledgeY) < kStepUp;
+        const float top = here ? heap.base.y - HeapHeight(heap, x) : ground.top;
+        if (top < ground.top) {
+            ground.heap = &heap;
+            ground.top = top;
+        }
+    }
+    return ground;
+}
+
 void Snowballs::Fall(const Frame& frame, SnowBody& body, float seconds, Point previous) noexcept {
     if (body.velocity.y < kFallLimit) {
         body.velocity.y = std::min(body.velocity.y + kGravity * seconds, kFallLimit);
@@ -529,88 +581,141 @@ void Snowballs::Fall(const Frame& frame, SnowBody& body, float seconds, Point pr
     body.base.x += body.velocity.x * seconds;
     body.base.y += body.velocity.y * seconds;
 
-    const float half = body.IsHeap() ? 0.0f : body.radii[0];
-    const float left = frame.area.left + half;
-    const float right = frame.area.Right() - half;
+    const float radius = body.IsHeap() ? 0.0f : body.radii[0];
+    const float left = frame.area.left + radius;
+    const float right = frame.area.Right() - radius;
     if (body.base.x < left || body.base.x > right) {
         body.base.x = std::clamp(body.base.x, left, right);
         body.velocity.x *= -kBounce;
     }
 
-    const SnowLedge* ground = nullptr;
-    float surface = 0.0f;
-    for (const auto& ledge : frame.ledges) {
-        if (!ledge.solid || body.base.x < ledge.Left() || body.base.x > ledge.Left() + ledge.Length()) {
-            continue;
-        }
-        const float y = ledge.Height(body.base.x);
-        const bool reached = body.base.y >= y - (body.grounded ? kStickToSlope : 0.0f);
-        if (body.velocity.y >= 0.0f && previous.y <= y + kStepUp && reached && (!ground || y < surface)) {
-            ground = &ledge;
-            surface = y;
-        }
-    }
-    if (!ground) {
+    const Ground ground = GroundAt(frame, body, body.base.x, previous.y);
+    if (!ground.ledge) {
         body.grounded = false;
+        body.buried = 0.0f;
         if (body.base.y > frame.area.Bottom() + 400.0f) {
             body.alive = false;
         }
         return;
     }
-
-    const float impact = body.velocity.y;
-    body.base.y = surface;
-    if (!body.grounded && body.balls == 1 && impact > kFallLimit) {
-        Burst(body, frame.powder);
+    if (!body.grounded) {
+        body.sunk = std::lerp(kGentleDepth, kDeepest, std::clamp(body.velocity.y / kFallLimit, 0.0f, 1.0f));
+    }
+    const auto restingPlace = [&](const Ground& place) {
+        return std::min(place.top + radius * body.sunk, place.floor);
+    };
+    const float rest = restingPlace(ground);
+    const float stick = body.grounded ? (ground.heap ? kStickToHeap : kStickToSlope) : 0.0f;
+    if (body.velocity.y < 0.0f || body.base.y < rest - stick) {
+        body.grounded = false;
+        body.buried = 0.0f;
         return;
     }
-    if (!body.grounded && impact > 420.0f) {
-        frame.powder.Scatter(body.base, 10.0f, {0.0f, -70.0f}, 3);
-        body.settled = std::min(body.settled, 0.45f);
-    }
-    body.velocity.y = !body.IsHeap() && impact > 500.0f && !body.grounded ? -impact * 0.2f : 0.0f;
-    body.grounded = body.velocity.y == 0.0f;
 
-    const float slope = (ground->Height(body.base.x + 2.0f) - ground->Height(body.base.x - 2.0f)) / 4.0f;
-    if (body.balls == 1 && !body.pushed) {
-        body.velocity.x += kGravity * 0.5f * slope / (1.0f + slope * slope) * seconds;
-        const float loss = kRollingLoss * seconds;
-        const float speed = body.velocity.x * std::exp(-kFriction * seconds);
-        body.velocity.x = std::fabs(speed) <= loss ? 0.0f : speed - std::copysign(loss, speed);
-    } else if (body.balls != 1) {
-        body.velocity.x *= std::exp(-9.0f * seconds);
+    if (!body.grounded) {
+        Land(frame, body, ground, body.velocity.y);
+    }
+    body.velocity.y = 0.0f;
+    body.grounded = true;
+    // Snow that slides over a resting body buries it a little further. A body that moves works its way up again.
+    const bool moving = std::fabs(body.velocity.x) > kCrawl;
+    const float deepest = std::min(ground.top + radius * kMostBuried, ground.floor);
+    const float place = moving ? rest : std::max(rest, std::min(previous.y, deepest));
+    const float climb = (kClimbSpeed + std::fabs(body.velocity.x) * 1.5f) * seconds;
+    body.base.y = std::max(place, std::min(previous.y, ground.floor) - climb);
+    if (moving) {
+        body.sunk += (kGentleDepth - body.sunk) * (1.0f - std::exp(-seconds * 5.0f));
     }
 
     if (body.IsHeap()) {
-        body.pile.LimitWidth(ground->Length() * 0.9f);
-    } else if (body.balls == 1) {
-        const float travelled = body.base.x - previous.x;
-        body.turn = std::fmod(body.turn + travelled / body.radii[0], 2.0f * kPi);
-        if (ground->field && travelled != 0.0f) {
-            // Rolling picks up the snow below, so a ball grows and leaves a track.
-            const float length = ground->Length();
-            const float reach = std::max(body.radii[0] * 0.6f, 12.0f);
-            const float share = std::min(std::fabs(travelled) / reach, 1.0f) * 0.7f;
-            const float taken = ground->field->Take(body.base.x - ground->Left(), length, reach, share);
-            const float snow = std::max(taken, kTrackSnow * std::fabs(travelled));
-            const float picked = snow * ground->depth * frame.snowShare * kSnowPacking;
-            body.radii[0] = std::min(RadiusOf(Area(body.radii[0]) + picked), kLargest);
+        body.velocity.x *= std::exp(-9.0f * seconds);
+        body.pile.LimitWidth(ground.ledge->Length() * 0.9f);
+        return;
+    }
+    body.buried = ground.heap ? std::max(body.base.y - ground.top, 0.0f) : 0.0f;
+    if (!ground.heap && ground.ledge->field) {
+        const float level = ground.ledge->field->At(body.base.x - ground.ledge->Left(), ground.ledge->Length());
+        const float full = ground.ledge->depth * ground.ledge->amount * frame.cover;
+        body.buried = std::min(level * full, radius * kMostCovered);
+        // Snow drifts against whatever stands still.
+        if (!moving && body.buried < radius * kDriftHeight) {
+            const float reach = radius * 1.7f;
+            ground.ledge->field->Add(body.base.x - ground.ledge->Left(), ground.ledge->Length(), reach,
+                                     kDriftSpeed * seconds * reach);
         }
+    }
+    if (body.IsSnowman()) {
+        body.velocity.x *= std::exp(-9.0f * seconds);
+        return;
+    }
+
+    if (!body.pushed) {
+        constexpr float kReach = 5.0f;
+        const float ahead = restingPlace(GroundAt(frame, body, body.base.x + kReach, body.base.y));
+        const float behind = restingPlace(GroundAt(frame, body, body.base.x - kReach, body.base.y));
+        const float slope = std::clamp((ahead - behind) / (2.0f * kReach), -1.5f, 1.5f);
+        body.velocity.x += kGravity * 0.5f * slope / (1.0f + slope * slope) * seconds;
+        const float loss = (ground.heap ? kHeapLoss : kRollingLoss) * seconds;
+        const float speed = body.velocity.x * std::exp(-kFriction * seconds);
+        const bool held = ground.heap && !moving && std::fabs(slope) < kHoldingSlope;
+        body.velocity.x = held || std::fabs(speed) <= loss ? 0.0f : speed - std::copysign(loss, speed);
+    }
+
+    const float travelled = body.base.x - previous.x;
+    body.turn = std::fmod(body.turn + travelled / radius, 2.0f * kPi);
+    if (!ground.heap && ground.ledge->field && travelled != 0.0f) {
+        // Rolling picks up the snow below, so a ball grows and leaves a track.
+        const float length = ground.ledge->Length();
+        const float reach = std::max(radius * 0.6f, 12.0f);
+        const float share = std::min(std::fabs(travelled) / reach, 1.0f) * 0.7f;
+        const float taken = ground.ledge->field->Take(body.base.x - ground.ledge->Left(), length, reach, share, kTrackFloor);
+        const float snow = std::max(taken, kTrackSnow * std::fabs(travelled));
+        const float picked = snow * ground.ledge->depth * frame.snowShare * kSnowPacking;
+        body.radii[0] = std::min(RadiusOf(Area(radius) + picked), kLargest);
+    }
+}
+
+// The faster a body comes down, the more snow it throws up and the deeper it ends up between its own rims.
+void Snowballs::Land(const Frame& frame, SnowBody& body, const Ground& ground, float speed) noexcept {
+    const float strength = std::clamp((speed - 250.0f) / (kFallLimit - 250.0f), 0.0f, 1.0f);
+    if (strength <= 0.0f) {
+        return;
+    }
+    body.settled = std::min(body.settled, 1.0f - 0.6f * strength);
+    const float radius = body.IsHeap() ? 30.0f : body.radii[0];
+    const int pieces = 2 + static_cast<int>(strength * (3.0f + radius * 0.12f));
+    for (const float side : {-1.0f, 1.0f}) {
+        frame.powder.Scatter({body.base.x + side * radius * 0.7f, ground.top}, radius * 0.25f,
+                             {side * 120.0f * strength, -90.0f - 190.0f * strength}, pieces);
+    }
+    if (body.IsHeap()) {
+        return;
+    }
+    body.velocity.x *= 1.0f - 0.7f * strength;
+
+    if (ground.heap) {
+        SnowPile& pile = ground.heap->pile;
+        const float at = body.base.x - ground.heap->base.x;
+        const float moved = pile.Take(at, radius, 0.35f * strength);
+        pile.Drop(at - radius * 1.2f, moved / 2);
+        pile.Drop(at + radius * 1.2f, moved / 2);
+    } else if (ground.ledge->field) {
+        const float full = std::max(ground.ledge->depth * ground.ledge->amount * frame.cover, 1.0f);
+        const float reach = radius * 1.9f;
+        ground.ledge->field->Add(body.base.x - ground.ledge->Left(), ground.ledge->Length(), reach,
+                                 std::min(radius * 0.8f * strength / full, 1.2f) * reach);
     }
 }
 
 void Snowballs::Collide(SnowBody& a, SnowBody& b, ParticlePool& powder) noexcept {
-    if (a.IsHeap() || b.IsHeap()) {
-        SnowBody& heap = a.IsHeap() && (!b.IsHeap() || Volume(a) >= Volume(b)) ? a : b;
+    // Balls lie on heaps like on any other ground.
+    if (a.IsHeap() != b.IsHeap()) {
+        return;
+    }
+    if (a.IsHeap()) {
+        SnowBody& heap = Volume(a) >= Volume(b) ? a : b;
         SnowBody& other = &heap == &a ? b : a;
-        // A ball on its way out of the heap is not swallowed again.
-        if (contacts_[static_cast<std::size_t>(&other - bodies_.data())].push != 0.0f) {
-            return;
-        }
-        const float half = other.IsHeap() ? 0.0f : other.radii[0] * 0.5f;
-        if (HeapHeight(heap, other.base.x) > half &&
-            other.base.y > heap.base.y - HeapHeight(heap, other.base.x) && other.base.y < heap.base.y + kStepUp) {
-            // It stays where it fell and makes the heap uneven there.
+        if (HeapHeight(heap, other.base.x) > 0.0f && std::fabs(other.base.y - heap.base.y) < kStepUp) {
             heap.pile.Drop(other.base.x - heap.base.x, Volume(other) * kHeapLooseness);
             powder.Scatter(other.base, 20.0f, {0.0f, -120.0f}, 6);
             other.alive = false;
@@ -802,13 +907,6 @@ void Snowballs::Collapse(SnowBody& body, std::span<const float> radii, float dir
 float Snowballs::Random() noexcept {
     random_ = random_ * 1664525u + 1013904223u;
     return static_cast<float>(random_ >> 8) / static_cast<float>(1u << 24);
-}
-
-void Snowballs::Burst(SnowBody& body, ParticlePool& powder) noexcept {
-    const float radius = body.radii[0];
-    powder.Scatter(body.Center(0), radius * 0.7f, {body.velocity.x * 0.3f, -170.0f},
-                   std::clamp(static_cast<int>(radius * 0.5f), 7, 20));
-    body.alive = false;
 }
 
 // A heap comes to rest and then slowly sinks into the snow around it.
