@@ -64,7 +64,8 @@ struct SnowConstants {
     float depth;
     float nearLayer;
     float seed;
-    float unused[3];
+    float highest;
+    float unused[2];
     float levels[SnowField::kSamples];
 };
 
@@ -76,8 +77,9 @@ struct BodyConstants {
     struct {
         float x, y, turn, look;
         float shape[3], balls;
-        float settled, opacity, seed, grounded;
-    } bodies[Snowballs::kCapacity];
+        float settled, opacity, seed, buried;
+        float throwSide, armRaise, handful, unused;
+    } bodies[Snowballs::kCapacity + Snowballs::kMostThrown];
     float piles[Snowballs::kCapacity][SnowPile::kColumns];
 };
 
@@ -571,6 +573,7 @@ void SceneRenderer::BrushSnow(const FrameInput& input, float seconds) {
     for (const auto& ledge : ledges_) {
         if (ledge.field) {
             ledge.field->Settle(input.sinceLastFrame);
+            ledge.Slump(SnowShare());
         }
     }
 
@@ -605,14 +608,14 @@ void SceneRenderer::BrushSnow(const FrameInput& input, float seconds) {
         }
         const float left = ledge.points.front().x;
         const float length = ledge.points[ledge.count - 1].x - left;
-        const float reach = ledge.depth * 1.3f * SnowShare() * ledge.amount;
+        const float thinnest = ledge.depth * ledge.amount * 0.4f;
         std::optional<float> entered;
         float leaves = 0.0f;
         for (int i = 0; i <= strides; ++i) {
             const Point at = along(i);
             const float surface = ledge.Height(at.x);
-            const float level = std::max(ledge.field->At(at.x - left, length), 0.4f);
-            if (at.x >= left && at.x <= left + length && at.y <= surface + 10.0f && at.y >= surface - reach * level - 8.0f) {
+            const float top = surface - std::max(ledge.Snow(at.x), thinnest) * SnowShare();
+            if (at.x >= left && at.x <= left + length && at.y <= surface + 10.0f && at.y >= top - 8.0f) {
                 entered = entered.value_or(at.x - left);
                 leaves = at.x - left;
             }
@@ -642,7 +645,11 @@ void SceneRenderer::DrawDrifts(const SnowLedge& ledge) {
     snow.seed = ledge.seed;
     if (ledge.field) {
         const auto& levels = ledge.field->Levels();
-        std::copy(levels.begin(), levels.end(), snow.levels);
+        const float spacing = ledge.Length() / static_cast<float>(SnowField::kSamples - 1);
+        for (std::size_t i = 0; i < levels.size(); ++i) {
+            snow.levels[i] = levels[i] * ledge.Shape(static_cast<float>(i) * spacing);
+        }
+        snow.highest = *std::max_element(std::begin(snow.levels), std::end(snow.levels));
     }
     UpdateBuffer(context_, snowConstants_.Get(), snow);
     context_->VSSetShader(ledge.field ? driftVertex_.Get() : icicleVertex_.Get(), nullptr, 0);
@@ -665,7 +672,8 @@ void SceneRenderer::DrawBodies(bool carried) {
         const SnowBody& body = *order[i];
         auto& out = constants.bodies[i];
         out = {body.base.x, body.base.y, body.IsSnowman() ? body.Lean() : body.turn, body.look, {}, static_cast<float>(body.balls), body.settled,
-               body.alive && carried == (&body == balls_.Carried()) ? opacity : 0.0f, body.seed, body.buried};
+               body.alive && carried == (&body == balls_.Carried()) ? opacity : 0.0f, body.seed, body.buried,
+               body.throwSide, body.ArmRaise(), body.Handful(), 0.0f};
         if (body.IsHeap()) {
             out.shape[0] = body.pile.Width();
             out.shape[1] = body.pile.Peak();
@@ -674,13 +682,20 @@ void SceneRenderer::DrawBodies(bool carried) {
             std::copy(body.radii.begin(), body.radii.end(), out.shape);
         }
     }
+    for (std::size_t i = 0; i < Snowballs::kMostThrown && !carried; ++i) {
+        const ThrownBall& ball = balls_.Thrown()[i];
+        if (ball.alive) {
+            constants.bodies[order.size() + i] = {ball.position.x, ball.position.y + ball.radius, ball.turn, 0.0f, {ball.radius}, 1.0f,
+                                                  1.0f, opacity, static_cast<float>(i), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+        }
+    }
     UpdateBuffer(context_, bodyConstants_.Get(), constants);
     context_->VSSetConstantBuffers(2, 1, bodyConstants_.GetAddressOf());
     context_->PSSetConstantBuffers(2, 1, bodyConstants_.GetAddressOf());
     context_->VSSetShader(bodyVertex_.Get(), nullptr, 0);
     context_->PSSetShader(bodyPixel_.Get(), nullptr, 0);
     context_->OMSetBlendState(premultiplied_.Get(), nullptr, 0xFFFFFFFF);
-    context_->DrawInstanced(4, static_cast<UINT>(Snowballs::kCapacity), 0, 0);
+    context_->DrawInstanced(4, static_cast<UINT>(std::size(constants.bodies)), 0, 0);
 }
 
 void SceneRenderer::DrawPool(const ParticlePool& pool, ID3D11PixelShader* shader, ID3D11BlendState* blend) {
@@ -837,12 +852,17 @@ void SceneRenderer::Render(ID3D11RenderTargetView* target, const FrameInput& inp
         DrawSnowCap(name_, 4.6f, 9.0f, nameLook.reveal);
     }
     drawSnow([this] {
-        DrawBodies(false);
-        for (const auto& ledge : ledges_) {
-            if (!ledge.onCard) {
-                DrawDrifts(ledge);
+        // Snowballs pass in front of the icicles and lie in the drifts.
+        const auto drawLedges = [this](bool drifts) {
+            for (const auto& ledge : ledges_) {
+                if (!ledge.onCard && drifts == (ledge.field != nullptr)) {
+                    DrawDrifts(ledge);
+                }
             }
-        }
+        };
+        drawLedges(false);
+        DrawBodies(false);
+        drawLedges(true);
     });
     // The card can be placed anywhere, so it is drawn above the rest.
     DrawMusicCard();

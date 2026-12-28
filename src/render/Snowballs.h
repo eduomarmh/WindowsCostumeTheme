@@ -23,6 +23,8 @@ struct SnowBody {
     float look = 0;                // -1..1, where a snowman looks.
     float swing = 0;               // Strength and direction of the last knock against a snowman.
     float swingAge = 0;
+    float throwSide = 0;           // -1 or 1 while a snowman throws.
+    float throwAge = 0;
     float settled = 1;             // 0..1, recovers after a change of shape.
     float seed = 0;
     float age = 0;
@@ -38,8 +40,23 @@ struct SnowBody {
     bool IsSnowman() const noexcept { return balls > 1; }
     // How far a snowman leans right now, -1..1.
     float Lean() const noexcept;
+    // Position of the throwing arm: 1 is above the head, below 0 it follows the ball.
+    float ArmRaise() const noexcept;
+    // Size of the snowball in the raised hand, 0 without one.
+    float Handful() const noexcept;
     Point Center(std::size_t ball) const noexcept;
     Box Bounds() const noexcept;
+};
+
+// A small ball that a snowman has thrown. It breaks on whatever it meets.
+struct ThrownBall {
+    Point position;
+    Point velocity;
+    float radius = 0;
+    float turn = 0;
+    float shed = 0;  // Seconds until the next crumb falls off.
+    const SnowBody* thrower = nullptr;
+    bool alive = false;
 };
 
 // Rolling snow with a calm sweep of the pointer makes balls that grow, push each other and stack up.
@@ -50,6 +67,7 @@ struct SnowBody {
 class Snowballs {
 public:
     static constexpr std::size_t kCapacity = 14;
+    static constexpr std::size_t kMostThrown = 4;
     static constexpr float kSmallest = 18.0f;
     static constexpr float kLargest = 62.0f;
 
@@ -63,10 +81,12 @@ public:
     bool Any() const noexcept;
     const std::array<SnowBody, kCapacity>& All() const noexcept { return bodies_; }
 
+    const std::array<ThrownBall, kMostThrown>& Thrown() const noexcept { return thrown_; }
+
     // What the pointer can take hold of.
     const SnowBody* LiftableAt(Point position) const noexcept;
     // Lifts a ball. A snowman gives away its uppermost ball, and collapses when a lower one is pulled out.
-    // A heap gives away a handful, which is a ball right away.
+    // A heap gives away a handful, which is a ball right away. A snowman that is only clicked throws a snowball.
     bool Lift(Point position) noexcept;
     void Carry(Point position) noexcept;
     void Release() noexcept;
@@ -107,21 +127,30 @@ private:
     Ground GroundAt(const Frame& frame, const SnowBody& body, float x, float previousY) noexcept;
     void Fall(const Frame& frame, SnowBody& body, float seconds, Point previous) noexcept;
     void Land(const Frame& frame, SnowBody& body, const Ground& ground, float speed) noexcept;
+    static void RaiseSnow(const Frame& frame, const SnowLedge& ledge, float x, float reach, float height, float step) noexcept;
     void Collide(SnowBody& a, SnowBody& b, ParticlePool& powder) noexcept;
     bool MeetSnowmen(SnowBody& ball, Point from, ParticlePool& powder) noexcept;
     void StopAt(SnowBody& obstacle, SnowBody& ball, float side, float closing, ParticlePool& powder) noexcept;
     void Stack(SnowBody& lower, SnowBody& upper, ParticlePool& powder) noexcept;
     void Collapse(SnowBody& body, std::span<const float> radii, float direction, ParticlePool& powder) noexcept;
+    void Knock(SnowBody& snowman, float direction, float strength, ParticlePool& powder) noexcept;
+    void StartThrow(SnowBody& snowman) noexcept;
+    void Throw(const Frame& frame, const SnowBody& snowman) noexcept;
+    void Fly(const Frame& frame, ThrownBall& ball, float seconds) noexcept;
+    bool HitBody(const Frame& frame, const ThrownBall& ball) noexcept;
     void ShapeHeap(SnowBody& heap, float seconds) noexcept;
     SnowBody* FreeSlot() noexcept;
     float Random() noexcept;
+    void Hold(SnowBody& ball, Point position) noexcept;
     SnowBody* TakeFrom(SnowBody& body, std::size_t ball, Point position) noexcept;
     std::optional<Grip> GripAt(Point position) const noexcept;
 
     std::array<SnowBody, kCapacity> bodies_{};
     std::array<Contact, kCapacity> contacts_{};
     SnowBody* held_ = nullptr;
-    SnowBody* pulled_ = nullptr;  // A snowman that is held by one of its lower balls.
+    SnowBody* pulled_ = nullptr;  // A snowman that is pressed, but not pulled yet.
+    std::size_t pulledBall_ = 0;
+    std::array<ThrownBall, kMostThrown> thrown_{};
     Point grip_;    // From the pointer to the base of the carried body.
     Point target_;
     std::optional<Point> pointer_;

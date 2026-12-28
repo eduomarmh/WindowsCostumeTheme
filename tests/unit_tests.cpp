@@ -472,7 +472,7 @@ void SnowmenAreTakenApartFromTheTop() {
     winter.Run(1.0f);
     CHECK(winter.Alive().size() == 1 && winter.Alive()[0].balls == 3);
 
-    // A click on a lower ball does nothing, but pulling it brings everything down.
+    // A click on a lower ball leaves it in place, but pulling it brings everything down.
     CHECK(winter.balls.Lift(again.Center(0)));
     winter.balls.Release();
     winter.Run(0.5f);
@@ -482,6 +482,75 @@ void SnowmenAreTakenApartFromTheTop() {
     winter.Run(0.5f);
     CHECK(winter.Alive().size() == 1 && winter.Alive()[0].IsHeap());
     CHECK(!winter.balls.Carrying());
+}
+
+void ClickedSnowmenThrow() {
+    const auto flying = [](const Winter& winter) {
+        const auto& thrown = winter.balls.Thrown();
+        return std::count_if(thrown.begin(), thrown.end(), [](const ThrownBall& ball) { return ball.alive; });
+    };
+    const auto click = [](Winter& winter, const SnowBody& snowman) {
+        CHECK(winter.balls.Lift(snowman.Center(1)));
+        winter.balls.Release();
+    };
+
+    // The balls come down at different places on both sides and dissolve.
+    Winter winter;
+    const SnowBody snowman = winter.Stack({50, 38, 28})[0];
+    float left = snowman.base.x, right = snowman.base.x;
+    for (int i = 0; i < 12; ++i) {
+        click(winter, snowman);
+        winter.Run(0.3f);
+        CHECK(flying(winter) == 1);
+        float last = 0.0f;
+        for (int step = 0; step < 240 && flying(winter) > 0; ++step) {
+            for (const auto& ball : winter.balls.Thrown()) {
+                last = ball.alive ? ball.position.x : last;
+            }
+            winter.Run(1.0f / 60.0f);
+        }
+        CHECK(flying(winter) == 0);
+        CHECK(std::fabs(last - snowman.base.x) > 200.0f && std::fabs(last - snowman.base.x) < 1300.0f);
+        left = std::min(left, last);
+        right = std::max(right, last);
+        winter.Run(0.5f);
+    }
+    CHECK(left < snowman.base.x - 250.0f && right > snowman.base.x + 250.0f);
+    CHECK(winter.Alive().size() == 1 && winter.Alive()[0].balls == 3);
+
+    // Restless clicking never fills the air.
+    for (int i = 0; i < 200; ++i) {
+        click(winter, snowman);
+        winter.Run(0.05f);
+        CHECK(flying(winter) <= static_cast<std::ptrdiff_t>(Snowballs::kMostThrown));
+    }
+
+    // Whatever is hit reacts, and a snowman stays whole.
+    bool rolled = false, shaken = false;
+    Winter target;
+    const SnowBody thrower = target.Stack({50, 38})[0];
+    for (const float x : {1150.0f, 1850.0f}) {
+        for (const float radius : {46.0f, 36.0f}) {
+            target.balls.Add({x, 600}, radius);
+            target.Run(1.5f);
+        }
+        for (int i = 1; i < 5; ++i) {
+            target.balls.Add({x + std::copysign(130.0f * static_cast<float>(i), x - 1500.0f), 1000}, 40);
+        }
+    }
+    target.Run(2.0f);
+    for (int i = 0; i < 16; ++i) {
+        click(target, thrower);
+        for (int step = 0; step < 90; ++step) {
+            target.Run(1.0f / 60.0f);
+            for (const auto& body : target.Alive()) {
+                rolled = rolled || (body.balls == 1 && std::fabs(body.velocity.x) > 20.0f);
+                shaken = shaken || (body.IsSnowman() && body.swing != 0.0f);
+                CHECK(!body.IsHeap());
+            }
+        }
+    }
+    CHECK(rolled && shaken);
 }
 
 void HeapsAreTakenApart() {
@@ -738,6 +807,7 @@ int main() {
     OnlyAThrowBringsASnowmanDown();
     BallsAreLiftedAndDropped();
     SnowmenAreTakenApartFromTheTop();
+    ClickedSnowmenThrow();
     HeapsAreTakenApart();
     BallsSinkIntoLooseSnow();
     HeapsCarryBallsAndSnowmen();

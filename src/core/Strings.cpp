@@ -71,7 +71,7 @@ constexpr std::array<Entry, static_cast<std::size_t>(Str::Count)> kTable{{
     {L"Snowfall", L"كثافة الثلج"},
     {L"Amount of snow while winter is on", L"كمية الثلج عند تفعيل أجواء الشتاء"},
     {L"Snowballs", L"كرات الثلج"},
-    {L"Roll snow with the pointer, then lift and stack", L"دحرج الثلج بالمؤشر ثم ارفع الكرات فوق بعضها"},
+    {L"Roll, lift and stack snow, click a snowman to play", L"دحرج الثلج وكدس الكرات وانقر رجل الثلج ليلعب"},
     {L"Animate", L"تشغيل الحركة"},
     {L"Motion stops completely the rest of the time", L"تتوقف الحركة تماما في باقي الأوقات"},
     {L"On desktop", L"سطح المكتب فقط"},

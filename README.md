@@ -21,6 +21,7 @@ and matching settings for a floating taskbar and Start menu.
   away. They stand in the snow, and one dropped from above sinks in deeper the harder it lands. Lift one onto another to
   build a snowman of two or three balls; a larger ball on a smaller one, or a fourth ball, collapses into a heap. Balls
   and snowmen can stand on a heap. Take balls out of it again, or sweep through it to spread the snow.
+  Click a snowman and he throws a small snowball that breaks on whatever it meets.
 - **Settings window** in English and Arabic: colors, motion, glow, particles, frame rate and pause rules.
 - **Several displays** of any shape, from portrait to ultrawide.
 - **Easy to turn off.** Disable it or quit from the tray icon and the original wallpaper is back.

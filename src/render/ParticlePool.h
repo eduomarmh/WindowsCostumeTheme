@@ -27,6 +27,8 @@ public:
     void Burst(Point position, int count) noexcept;
     // Breaks a lump of snow into pieces.
     void Scatter(Point center, float radius, Point velocity, int count) noexcept;
+    // Leaves a crumb behind something that flies.
+    void Shed(Point position, float radius, Point velocity) noexcept;
     void Advance(float seconds) noexcept;
 
     bool Any() const noexcept;

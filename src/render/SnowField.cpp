@@ -61,7 +61,8 @@ float SnowField::Take(float position, float length, float radius, float share, f
     const float reach = std::max(radius, spacing * 1.5f);
     float taken = 0.0f;
     for (std::size_t i = 0; i < kSamples; ++i) {
-        const float part = std::max(levels_[i] - floor, 0.0f) * share * Falloff(std::fabs(static_cast<float>(i) * spacing - position), reach);
+        const float weight = Falloff(std::fabs(static_cast<float>(i) * spacing - position), reach);
+        const float part = std::max(levels_[i] - floor, 0.0f) * share * weight;
         levels_[i] -= part;
         taken += part;
     }
@@ -82,6 +83,21 @@ void SnowField::Settle(float seconds) noexcept {
     const float step = seconds / kRefillSeconds;
     for (float& level : levels_) {
         level = level < 1.0f ? std::min(level + step, 1.0f) : std::max(level - step, 1.0f);
+    }
+}
+
+void SnowField::Slump(float steepest) noexcept {
+    constexpr int kRounds = 3;
+    for (int round = 0; round < kRounds; ++round) {
+        for (std::size_t i = 1; i < kSamples; ++i) {
+            const float step = levels_[i] - levels_[i - 1];
+            const float excess = std::fabs(step) - steepest;
+            if (excess > 0.0f) {
+                const float moved = std::copysign(excess * 0.4f, step);
+                levels_[i] -= moved;
+                levels_[i - 1] += moved;
+            }
+        }
     }
 }
 

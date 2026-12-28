@@ -5,11 +5,12 @@ struct Body
     float4 place;  // xy where it touches the ground, z rolling angle or lean of a snowman, w where a snowman looks
     float4 shape;  // radii from the bottom up, or width and height of a heap; w number of balls, 0 for a heap
     float4 state;  // x settled, y opacity, z seed, w height of the snow in front of it
+    float4 arm;    // x side of a throw, y how far that arm is raised, z radius of the ball in its hand
 };
 
 cbuffer Bodies : register(b2)
 {
-    Body bodies[14];
+    Body bodies[18];        // The last four are thrown balls.
     float4 piles[14 * 16];  // heights of the 64 columns of every heap
 };
 
@@ -100,14 +101,16 @@ void PaintBall(inout float4 image, float2 p, float2 center, float radius, float 
         return;
     }
     float bulge = sqrt(saturate(1.0 - r * r));
-    float light = saturate(0.52 + dot(float3(n, bulge), float3(-0.34, 0.50, 0.32)));
+    float light = saturate(0.34 + dot(float3(n, bulge), float3(-0.36, 0.46, 0.34)));
     float2 surface = rolled * (1.5 - 0.5 * bulge);
-    float lumps = Noise(surface * 3.4 + seed) * 0.6 + Noise(surface * 8.0 + seed * 3.0) * 0.4 - 0.5;
+    float lumps = Noise(surface * 3.0 + seed) * 0.5 + Noise(surface * 7.0 + seed * 3.0) * 0.5 - 0.5;
     float grain = Hash2(floor(p * 0.9) + seed) - 0.5;
 
-    float3 color = lerp(kSnowShade, kSnowLight, smoothstep(0.05, 0.80, light + lumps * 0.30)) + grain * 0.05;
+    float3 color = lerp(kSnowShade, kSnowLight, smoothstep(-0.10, 0.95, light + lumps * 0.24)) + grain * 0.05;
+    float shade = 1.0 - light;
+    color += accent * (0.02 + 0.20 * shade * shade) * lerp(0.4, 1.0, glow);  // The same tint as the drifts.
     float rim = smoothstep(0.62, 1.0, r) * saturate(0.35 + dot(n, float2(0.55, -0.55)));
-    color += accent * rim * 0.38 * lerp(0.4, 1.0, glow);
+    color += accent * rim * 0.20 * lerp(0.4, 1.0, glow);
     Paint(image, color, body);
 }
 
@@ -166,18 +169,26 @@ void PaintScarf(inout float4 image, float2 p, float2 neck, float radius, float l
     Paint(image, color, Coverage(d));
 }
 
-void PaintArm(inout float4 image, float2 p, float2 shoulder, float side, float size)
+void PaintArm(inout float4 image, float2 p, float2 shoulder, float side, float size, float4 arm, float seed)
 {
     float wave = 0.07 * sin(6.2832 * Cycle(0.35) + side);
-    float2 hand = shoulder + float2(side * 0.80, 0.42 + wave) * size;
+    float raise = side * arm.x > 0.0 ? arm.y : 0.0;
+    float2 rest = float2(0.80, 0.42 + wave);
+    // The raised hand is kept in step with Snowballs::Throw.
+    float2 direction = lerp(rest, raise > 0.0 ? float2(0.10, 1.00) : float2(1.00, -0.10), abs(raise));
+    float2 hand = shoulder + float2(side, 1.0) * direction * size;
     float2 fork = lerp(shoulder, hand, 0.68);
     float d = Segment(p, shoulder, hand);
     d = min(d, Segment(p, fork, fork + float2(side * 0.08, 0.32) * size));
     d = min(d, Segment(p, fork, fork + float2(side * 0.34, 0.02) * size));
     Paint(image, kTwig + accent * 0.10, Coverage(d - max(size * 0.040, 1.1)));
+    [branch] if (raise > 0.0 && arm.z > 0.0)
+    {
+        PaintBall(image, p, hand, arm.z, 0.0, seed);
+    }
 }
 
-float4 Snowman(float2 p, float4 shape, float look, float seed)
+float4 Snowman(float2 p, float4 shape, float look, float seed, float4 arm)
 {
     bool three = shape.w > 2.5;
     float2 low = float2(0.0, shape.x);
@@ -191,7 +202,7 @@ float4 Snowman(float2 p, float4 shape, float look, float seed)
     float4 image = 0.0;
     for (int side = -1; side <= 1; side += 2)
     {
-        PaintArm(image, p, chest + float2(side * 0.80, 0.22) * chestRadius, side, chestRadius);
+        PaintArm(image, p, chest + float2(side * 0.80, 0.22) * chestRadius, side, chestRadius, arm, seed);
     }
     PaintBall(image, p, low, shape.x, 0.4, seed);
     if (three)
@@ -280,14 +291,14 @@ float4 PsBody(Varyings i) : SV_Target
         // It stands firm at the bottom and swings more the higher it gets.
         float rise = saturate(p.y / StackHeight(i.shape));
         p.x -= i.turnAndLook.x * rise * sqrt(rise) * i.shape.x * 0.34;
-        image = Snowman(p, i.shape, i.turnAndLook.y, seed);
+        image = Snowman(p, i.shape, i.turnAndLook.y, seed, bodies[i.index].arm);
         half = i.shape.x;
     }
 
     // Snow throws light on what stands in it, so there is no edge where both meet.
     float above = i.local.y - i.state.w;
     float merge = step(0.5, half) * step(0.5, i.state.w) * exp(-max(above, 0.0) / max(half * 0.34, 5.0));
-    image.rgb = lerp(image.rgb, kSnowLight * 0.93 * image.a, merge * 0.8);
+    image.rgb = lerp(image.rgb, kSnowLight * 0.93 * image.a, merge * 0.45);
 
     // A soft shadow keeps the body on the ground.
     float2 ground = i.local / float2(max(half, 1.0) * 0.85, 5.0);

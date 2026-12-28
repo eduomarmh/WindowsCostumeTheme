@@ -33,8 +33,10 @@ constexpr float kCrawl = 40.0f;
 constexpr float kHeapLoss = 600.0f;
 constexpr float kHoldingSlope = 1.1f;  // Loose snow keeps a ball from rolling down by itself.
 constexpr float kMostCovered = 0.9f;
-constexpr float kDriftHeight = 0.7f;
-constexpr float kDriftSpeed = 0.7f;    // Levels per second.
+constexpr float kDriftHeight = 0.55f;  // Of the snow that gathers around a resting ball.
+constexpr float kImpactHeight = 0.85f;  // Of the snow around a ball that came down at full speed.
+constexpr float kDriftReach = 2.4f;
+constexpr float kDriftSpeed = 22.0f;
 constexpr float kTrackFloor = 0.45f;   // Level of the packed snow in the track of a ball.
 
 constexpr float kPointerRadius = 10.0f;
@@ -51,7 +53,7 @@ constexpr float kBounce = 0.35f;
 constexpr float kKnock = 0.65f;        // Share of the speed that two balls give back.
 constexpr float kTopSlope = 0.35f;     // Steeper contacts than this count as on top.
 // A normal push stays well below this speed. It takes a throw or a very quick push to bring down a snowman.
-constexpr float kToppleSpeed = 1650.0f;
+constexpr float kToppleSpeed = 1850.0f;
 constexpr float kSnowmanFit = 1.35f;   // How much larger an upper ball may be.
 constexpr float kBallOverlap = 0.84f;  // Stacked balls sink into each other.
 constexpr float kSwingSpeed = 24.0f;
@@ -77,6 +79,15 @@ constexpr float kDigRadius = 34.0f;
 constexpr float kDigShare = 0.8f;
 constexpr float kDugBall = 24.0f;
 constexpr float kDugToBall = 0.45f;    // The rest falls to the ground.
+
+// A snowman swings its arm back, lets go and returns to rest.
+constexpr float kWindUp = 0.20f;
+constexpr float kFollowThrough = 0.12f;
+constexpr float kThrowSeconds = 0.60f;
+constexpr float kThrownGravity = 1500.0f;
+constexpr float kShortestThrow = 260.0f;
+constexpr float kLongestThrow = 1150.0f;
+constexpr float kCrumbSeconds = 0.035f;
 
 float Area(float radius) { return kPi * radius * radius; }
 float RadiusOf(float area) { return std::sqrt(area / kPi); }
@@ -108,16 +119,6 @@ float SideReach(const SnowBody& snowman, float centerY, float radius) {
 
 }  // namespace
 
-float SnowLedge::Height(float x) const noexcept {
-    for (std::size_t i = 1; i < count; ++i) {
-        if (x <= points[i].x) {
-            const float t = (x - points[i - 1].x) / std::max(points[i].x - points[i - 1].x, 0.001f);
-            return std::lerp(points[i - 1].y, points[i].y, std::clamp(t, 0.0f, 1.0f));
-        }
-    }
-    return points[count - 1].y;
-}
-
 Point SnowBody::Center(std::size_t ball) const noexcept {
     float y = base.y - radii[0];
     for (std::size_t i = 1; i <= ball; ++i) {
@@ -128,6 +129,27 @@ Point SnowBody::Center(std::size_t ball) const noexcept {
 
 float SnowBody::Lean() const noexcept {
     return swing * std::exp(-kSwingFade * swingAge) * std::sin(kSwingSpeed * swingAge);
+}
+
+float SnowBody::ArmRaise() const noexcept {
+    if (throwSide == 0.0f) {
+        return 0.0f;
+    }
+    const auto ease = [](float t) { return t * t * (3.0f - 2.0f * t); };
+    if (throwAge < kWindUp) {
+        return ease(throwAge / kWindUp);
+    }
+    const float after = throwAge - kWindUp;
+    if (after < kFollowThrough) {
+        return 1.0f - 1.7f * ease(after / kFollowThrough);
+    }
+    const float rest = (after - kFollowThrough) / (kThrowSeconds - kWindUp - kFollowThrough);
+    return -0.7f * (1.0f - ease(std::min(rest, 1.0f)));
+}
+
+float SnowBody::Handful() const noexcept {
+    const float size = std::clamp(radii[balls > 2 ? 1 : 0] * 0.36f, 11.0f, 18.0f);
+    return throwSide != 0.0f && throwAge < kWindUp ? size : 0.0f;
 }
 
 Box SnowBody::Bounds() const noexcept {
@@ -172,6 +194,7 @@ SnowBody* Snowballs::Add(Point base, float radius) noexcept {
 void Snowballs::Clear() noexcept {
     bodies_ = {};
     contacts_ = {};
+    thrown_ = {};
     held_ = nullptr;
     pulled_ = nullptr;
     gathered_ = 0.0f;
@@ -179,7 +202,8 @@ void Snowballs::Clear() noexcept {
 }
 
 bool Snowballs::Any() const noexcept {
-    return std::any_of(bodies_.begin(), bodies_.end(), [](const SnowBody& body) { return body.alive; });
+    return std::any_of(bodies_.begin(), bodies_.end(), [](const SnowBody& body) { return body.alive; }) ||
+           std::any_of(thrown_.begin(), thrown_.end(), [](const ThrownBall& ball) { return ball.alive; });
 }
 
 // A pointer that sweeps along a ledge gathers snow until there is enough for a ball.
@@ -304,31 +328,45 @@ bool Snowballs::Lift(Point position) noexcept {
         return false;
     }
     SnowBody* body = &bodies_[grip->body];
-    if (grip->ball + 1 < body->balls) {
+    if (body->IsSnowman()) {
         pulled_ = body;
+        pulledBall_ = grip->ball;
         target_ = position;
         return true;
     }
-    if (body->balls != 1) {
+    if (body->IsHeap()) {
         body = TakeFrom(*body, grip->ball, position);
         if (!body) {
             return false;
         }
     }
-    held_ = body;
+    Hold(*body, position);
+    return true;
+}
+
+void Snowballs::Hold(SnowBody& ball, Point position) noexcept {
+    held_ = &ball;
     grip_ = {held_->base.x - position.x, held_->base.y - position.y};
     target_ = held_->base;
     held_->velocity = {};
     held_->grounded = false;
-    return true;
 }
 
 void Snowballs::Carry(Point position) noexcept {
     if (pulled_) {
         constexpr float kTug = 14.0f;
-        if (std::hypot(position.x - target_.x, position.y - target_.y) > kTug) {
-            pulled_->toppled = true;
-            pulled_ = nullptr;
+        if (std::hypot(position.x - target_.x, position.y - target_.y) <= kTug) {
+            return;
+        }
+        SnowBody& snowman = *std::exchange(pulled_, nullptr);
+        if (!snowman.alive || !snowman.IsSnowman()) {
+            return;
+        }
+        if (pulledBall_ + 1 < snowman.balls) {
+            snowman.toppled = true;
+        } else if (SnowBody* head = TakeFrom(snowman, pulledBall_, target_)) {
+            Hold(*head, target_);
+            target_ = {position.x + grip_.x, position.y + grip_.y};
         }
         return;
     }
@@ -336,7 +374,9 @@ void Snowballs::Carry(Point position) noexcept {
 }
 
 void Snowballs::Release() noexcept {
-    pulled_ = nullptr;
+    if (SnowBody* clicked = std::exchange(pulled_, nullptr)) {
+        StartThrow(*clicked);
+    }
     if (held_) {
         const float speed = std::hypot(held_->velocity.x, held_->velocity.y);
         const float share = std::min(1.0f, kThrowLimit / std::max(speed, 1.0f));
@@ -383,7 +423,8 @@ void Snowballs::Advance(float seconds, std::span<const SnowLedge> ledges, float 
     }
     for (auto& body : bodies_) {
         if (body.alive && body.balls > 1) {
-            const float goal = pointer ? std::clamp((pointer->x - body.base.x) / 260.0f, -1.0f, 1.0f) : 0.35f;
+            const float follow = pointer ? std::clamp((pointer->x - body.base.x) / 260.0f, -1.0f, 1.0f) : 0.35f;
+            const float goal = body.throwSide != 0.0f ? body.throwSide : follow;
             body.look += (goal - body.look) * (1.0f - std::exp(-seconds * 6.0f));
         }
     }
@@ -411,6 +452,15 @@ void Snowballs::Step(const Frame& frame, float seconds, std::optional<Point> poi
         body.pushed = false;
         body.blocked = false;
         body.swingAge += seconds;
+        if (body.throwSide != 0.0f) {
+            const float before = std::exchange(body.throwAge, body.throwAge + seconds);
+            if (body.IsSnowman() && before < kWindUp && body.throwAge >= kWindUp) {
+                Throw(frame, body);
+            }
+            if (!body.IsSnowman() || body.throwAge >= kThrowSeconds) {
+                body.throwSide = 0.0f;
+            }
+        }
         if (&body == held_) {
             body.age = 0.0f;
             const float follow = 1.0f - std::exp(-seconds * 45.0f);
@@ -450,6 +500,11 @@ void Snowballs::Step(const Frame& frame, float seconds, std::optional<Point> poi
                     Collide(bodies_[i], bodies_[j], frame.powder);
                 }
             }
+        }
+    }
+    for (auto& ball : thrown_) {
+        if (ball.alive) {
+            Fly(frame, ball, seconds);
         }
     }
     // A crowded corner must not press anybody out of the picture.
@@ -558,8 +613,7 @@ Snowballs::Ground Snowballs::GroundAt(const Frame& frame, const SnowBody& body, 
     const float ledgeY = ground.floor;
     if (ground.ledge->field) {
         // A small ball does not reach the floor of deep snow, otherwise it could not be seen.
-        const float level = ground.ledge->field->At(x - ground.ledge->Left(), ground.ledge->Length());
-        const float thickness = level * ground.ledge->depth * ground.ledge->amount * frame.cover;
+        const float thickness = ground.ledge->Snow(x) * frame.cover;
         ground.floor -= std::max(thickness - body.radii[0] * kMostCovered, 0.0f);
         ground.top = ground.floor;
     }
@@ -634,14 +688,10 @@ void Snowballs::Fall(const Frame& frame, SnowBody& body, float seconds, Point pr
     }
     body.buried = ground.heap ? std::max(body.base.y - ground.top, 0.0f) : 0.0f;
     if (!ground.heap && ground.ledge->field) {
-        const float level = ground.ledge->field->At(body.base.x - ground.ledge->Left(), ground.ledge->Length());
-        const float full = ground.ledge->depth * ground.ledge->amount * frame.cover;
-        body.buried = std::min(level * full, radius * kMostCovered);
+        body.buried = std::min(ground.ledge->Snow(body.base.x) * frame.cover, radius * kMostCovered);
         // Snow drifts against whatever stands still.
-        if (!moving && body.buried < radius * kDriftHeight) {
-            const float reach = radius * 1.7f;
-            ground.ledge->field->Add(body.base.x - ground.ledge->Left(), ground.ledge->Length(), reach,
-                                     kDriftSpeed * seconds * reach);
+        if (!moving) {
+            RaiseSnow(frame, *ground.ledge, body.base.x, radius * kDriftReach, radius * kDriftHeight, kDriftSpeed * seconds);
         }
     }
     if (body.IsSnowman()) {
@@ -675,6 +725,15 @@ void Snowballs::Fall(const Frame& frame, SnowBody& body, float seconds, Point pr
     }
 }
 
+// Heaps snow up to a height, by no more than the given step.
+void Snowballs::RaiseSnow(const Frame& frame, const SnowLedge& ledge, float x, float reach, float height, float step) noexcept {
+    const float full = ledge.depth * ledge.amount * ledge.Shape(x - ledge.Left()) * frame.cover;
+    const float missing = std::min(height - ledge.Snow(x) * frame.cover, step);
+    if (missing > 0.0f && full > 1.0f) {
+        ledge.field->Add(x - ledge.Left(), ledge.Length(), reach, missing / full * reach);
+    }
+}
+
 // The faster a body comes down, the more snow it throws up and the deeper it ends up between its own rims.
 void Snowballs::Land(const Frame& frame, SnowBody& body, const Ground& ground, float speed) noexcept {
     const float strength = std::clamp((speed - 250.0f) / (kFallLimit - 250.0f), 0.0f, 1.0f);
@@ -700,10 +759,11 @@ void Snowballs::Land(const Frame& frame, SnowBody& body, const Ground& ground, f
         pile.Drop(at - radius * 1.2f, moved / 2);
         pile.Drop(at + radius * 1.2f, moved / 2);
     } else if (ground.ledge->field) {
-        const float full = std::max(ground.ledge->depth * ground.ledge->amount * frame.cover, 1.0f);
-        const float reach = radius * 1.9f;
-        ground.ledge->field->Add(body.base.x - ground.ledge->Left(), ground.ledge->Length(), reach,
-                                 std::min(radius * 0.8f * strength / full, 1.2f) * reach);
+        const float height = radius * std::lerp(kDriftHeight, kImpactHeight, strength);
+        for (const float side : {-1.0f, 1.0f}) {
+            RaiseSnow(frame, *ground.ledge, body.base.x + side * radius * 1.3f, radius * 1.3f, height * 1.1f, height);
+        }
+        RaiseSnow(frame, *ground.ledge, body.base.x, radius * kDriftReach, height, height);
     }
 }
 
@@ -835,14 +895,122 @@ void Snowballs::StopAt(SnowBody& obstacle, SnowBody& ball, float side, float clo
     if (!obstacle.IsSnowman() || closing < kGentle) {
         return;
     }
-    const float strength = std::clamp(closing / 1100.0f, 0.25f, 1.0f);
-    if (strength > std::fabs(obstacle.swing) * std::exp(-kSwingFade * obstacle.swingAge)) {
-        obstacle.swing = -side * strength;
-        obstacle.swingAge = 0.0f;
-        const Box bounds = obstacle.Bounds();
-        powder.Scatter({obstacle.base.x, bounds.top + bounds.height * 0.3f}, bounds.width * 0.4f, {0.0f, -30.0f},
-                       static_cast<int>(strength * 8.0f));
+    Knock(obstacle, -side, std::clamp(closing / 1100.0f, 0.25f, 1.0f), powder);
+}
+
+void Snowballs::Knock(SnowBody& snowman, float direction, float strength, ParticlePool& powder) noexcept {
+    if (strength <= std::fabs(snowman.swing) * std::exp(-kSwingFade * snowman.swingAge)) {
+        return;
     }
+    snowman.swing = direction * strength;
+    snowman.swingAge = 0.0f;
+    const Box bounds = snowman.Bounds();
+    powder.Scatter({snowman.base.x, bounds.top + bounds.height * 0.3f}, bounds.width * 0.4f, {0.0f, -30.0f},
+                   static_cast<int>(strength * 8.0f));
+}
+
+void Snowballs::StartThrow(SnowBody& snowman) noexcept {
+    if (snowman.alive && snowman.IsSnowman() && snowman.throwSide == 0.0f) {
+        snowman.throwSide = Random() < 0.5f ? -1.0f : 1.0f;
+        snowman.throwAge = 0.0f;
+    }
+}
+
+// Picks where the ball comes down and how high it flies, the speed follows from that.
+void Snowballs::Throw(const Frame& frame, const SnowBody& snowman) noexcept {
+    const auto free = std::find_if(thrown_.begin(), thrown_.end(), [](const ThrownBall& ball) { return !ball.alive; });
+    if (free == thrown_.end()) {
+        return;
+    }
+    const std::size_t chest = snowman.balls > 2 ? 1 : 0;
+    const float size = snowman.radii[chest];
+    const Point center = snowman.Center(chest);
+    // Where the shader draws the raised hand.
+    const Point hand{center.x + snowman.throwSide * size * 0.90f, center.y - size * 1.22f};
+
+    const float distance = std::lerp(kShortestThrow, kLongestThrow, Random());
+    const float rise = 50.0f + distance * std::lerp(0.12f, 0.24f, Random());
+    const float up = std::sqrt(2.0f * kThrownGravity * rise);
+    const float drop = std::max(snowman.base.y - hand.y, 0.0f);
+    const float airborne = (up + std::sqrt(up * up + 2.0f * kThrownGravity * drop)) / kThrownGravity;
+    *free = {hand, {snowman.throwSide * distance / airborne, -up}, std::clamp(size * 0.36f, 11.0f, 18.0f), 0.0f, 0.0f, &snowman, true};
+    frame.powder.Scatter(hand, free->radius * 0.6f, {snowman.throwSide * 80.0f, -40.0f}, 3);
+}
+
+void Snowballs::Fly(const Frame& frame, ThrownBall& ball, float seconds) noexcept {
+    const Point previous = ball.position;
+    ball.velocity.y += kThrownGravity * seconds;
+    ball.position.x += ball.velocity.x * seconds;
+    ball.position.y += ball.velocity.y * seconds;
+    ball.turn = std::fmod(ball.turn + ball.velocity.x * seconds / (ball.radius * 3.0f), 2.0f * kPi);
+    ball.shed -= seconds;
+    if (ball.shed <= 0.0f) {
+        ball.shed += kCrumbSeconds;
+        frame.powder.Shed(ball.position, ball.radius, {ball.velocity.x * 0.25f, ball.velocity.y * 0.25f});
+    }
+
+    if (ball.position.x < frame.area.left - ball.radius || ball.position.x > frame.area.Right() + ball.radius ||
+        ball.position.y > frame.area.Bottom() + ball.radius) {
+        ball.alive = false;
+        return;
+    }
+    if (HitBody(frame, ball)) {
+        frame.powder.Scatter(ball.position, ball.radius * 0.7f, {-ball.velocity.x * 0.12f, -50.0f}, 9);
+        ball.alive = false;
+        return;
+    }
+    if (ball.velocity.y <= 0.0f) {
+        return;
+    }
+    for (const auto& ledge : frame.ledges) {
+        const float along = ball.position.x - ledge.Left();
+        if (!ledge.solid || along < 0.0f || along > ledge.Length()) {
+            continue;
+        }
+        const float top = ledge.Height(ball.position.x) - ledge.Snow(ball.position.x) * frame.cover;
+        if (previous.y <= top + kStepUp && ball.position.y >= top) {
+            // It goes back into the snow that it was made of.
+            frame.powder.Scatter({ball.position.x, top}, ball.radius * 0.7f, {ball.velocity.x * 0.15f, -110.0f}, 7);
+            if (ledge.field) {
+                const float full = std::max(ledge.depth * ledge.amount * frame.cover, 1.0f);
+                ledge.field->Add(along, ledge.Length(), ball.radius * 2.5f, Area(ball.radius) * 0.7f / full);
+            }
+            ball.alive = false;
+            return;
+        }
+    }
+}
+
+// Small balls push what they hit a little, but they never break a snowman.
+bool Snowballs::HitBody(const Frame& frame, const ThrownBall& ball) noexcept {
+    const float direction = std::copysign(1.0f, ball.velocity.x);
+    for (auto& body : bodies_) {
+        if (!body.alive || &body == ball.thrower) {
+            continue;
+        }
+        if (body.IsHeap()) {
+            const float height = HeapHeight(body, ball.position.x);
+            if (height > 0.0f && ball.position.y >= body.base.y - height && ball.position.y < body.base.y) {
+                body.pile.Drop(ball.position.x - body.base.x, Area(ball.radius));
+                return true;
+            }
+            continue;
+        }
+        for (std::size_t i = 0; i < body.balls; ++i) {
+            const Point center = body.Center(i);
+            if (std::hypot(center.x - ball.position.x, center.y - ball.position.y) > body.radii[i] + ball.radius * 0.6f) {
+                continue;
+            }
+            if (body.IsSnowman()) {
+                Knock(body, direction, 0.45f, frame.powder);
+            } else if (&body != held_) {
+                const float share = Area(ball.radius) / Volume(body);
+                body.velocity.x = std::clamp(body.velocity.x + ball.velocity.x * std::min(share * 2.5f, 0.8f), -kThrowLimit, kThrowLimit);
+            }
+            return true;
+        }
+    }
+    return false;
 }
 
 void Snowballs::Stack(SnowBody& lower, SnowBody& upper, ParticlePool& powder) noexcept {

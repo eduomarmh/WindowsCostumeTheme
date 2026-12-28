@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <utility>
 
 namespace costume {
@@ -153,7 +154,11 @@ void DisplaySurface::UpdateSnowTarget(const FrameInput& input) {
     if (enabled && snowTargetEnabled_ && PtInRect(&snowArea_, cursor) && std::fabs(body->velocity.x) > 1.0f) {
         return;
     }
-    if (enabled != snowTargetEnabled_ || (enabled && !EqualRect(&area, &snowArea_))) {
+    // Snow that drifts around a body moves it by less than the margin.
+    constexpr LONG kSlack = 5;
+    const bool moved = std::abs(area.left - snowArea_.left) > kSlack || std::abs(area.top - snowArea_.top) > kSlack ||
+                       std::abs(area.right - snowArea_.right) > kSlack || std::abs(area.bottom - snowArea_.bottom) > kSlack;
+    if (enabled != snowTargetEnabled_ || (enabled && moved)) {
         snowTargetEnabled_ = enabled;
         snowArea_ = area;
         snow_.Place(area, enabled);

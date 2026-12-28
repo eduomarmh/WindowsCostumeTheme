@@ -21,6 +21,12 @@ struct SnowLedge {
     float Left() const noexcept { return points[0].x; }
     float Length() const noexcept { return points[count - 1].x - points[0].x; }
     float Height(float x) const noexcept;
+    // Natural hills of the snow, around 1.
+    float Shape(float along) const noexcept;
+    // Height of the snow above the ledge once it has fully settled.
+    float Snow(float x) const noexcept;
+    // Lets steep snow slide. The share is the part of the full depth that has settled.
+    void Slump(float share) const noexcept;
 };
 
 }  // namespace costume

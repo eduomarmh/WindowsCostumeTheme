@@ -174,11 +174,16 @@ float Solid(float2 uv)
 // Thin layer of snow on everything of a shape that faces up. fillGain holds the height of the layer.
 float4 PsSnowCap(Varyings i) : SV_Target
 {
-    float bumps = 0.65 + 0.35 * sin(i.art.x * 0.19) * sin(i.art.x * 0.083 + 1.3);
+    float bumps = 0.78 + 0.10 * sin(i.art.x * 0.057) + 0.08 * sin(i.art.x * 0.131 + 1.3) + 0.04 * sin(i.art.x * 0.293 + 4.1);
     float height = fillGain * bumps * (1.0 - Missing(i.uv));
     float2 down = float2(0.0, 1.0 / rect.w);
 
-    float below = max(Solid(i.uv + down * height), Solid(i.uv + down * height * 0.5));
+    // Steps shorter than the stroke, so no gap is left between the snow and the letter.
+    float below = 0.0;
+    [unroll] for (int step = 1; step <= 4; ++step)
+    {
+        below = max(below, Solid(i.uv + down * height * step * 0.25));
+    }
     float here = Solid(i.uv - down * 1.5);
     float cap = saturate(height) * below * (1.0 - here) * smoothstep(0.0, 0.03, reveal * 1.04 - shape.Sample(linearClamp, i.uv).g);
     float3 color = lerp(float3(0.90, 0.97, 1.0), accent, 0.12 + 0.25 * Solid(i.uv + down * height * 0.35));

@@ -25,6 +25,9 @@ public:
     // Lets fallen snow level the ledge again.
     void Settle(float seconds) noexcept;
 
+    // Moves snow downhill wherever two neighbors differ by more than the given level.
+    void Slump(float steepest) noexcept;
+
     float At(float position, float length) const noexcept;
     const std::array<float, kSamples>& Levels() const noexcept { return levels_; }
 

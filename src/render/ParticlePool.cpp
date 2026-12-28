@@ -49,6 +49,13 @@ void ParticlePool::Scatter(Point center, float radius, Point velocity, int count
     }
 }
 
+void ParticlePool::Shed(Point position, float radius, Point velocity) noexcept {
+    Add({{position.x + (Random() - 0.5f) * radius, position.y + (Random() - 0.5f) * radius},
+         {velocity.x + (Random() - 0.5f) * 40.0f, velocity.y + (Random() - 0.5f) * 40.0f},
+         1.8f + 3.0f * Random(),
+         0.3f + 0.35f * Random()});
+}
+
 void ParticlePool::Advance(float seconds) noexcept {
     for (auto& particle : particles_) {
         particle.life = std::max(particle.life - seconds, 0.0f);
