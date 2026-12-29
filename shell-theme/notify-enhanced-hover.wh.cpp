@@ -2,7 +2,7 @@
 // @id              notify-enhanced-hover
 // @name            Notify Enhanced (hover and reply)
 // @description     A Dynamic Island-style notification notch for Windows 11, with fluid animations, glass themes and custom sounds.
-// @version         1.2.0.2
+// @version         1.2.0.3
 // @author          neel0012-r
 // @github          https://github.com/neel0012-r
 // @homepage        https://github.com/neel0012-r/NotifyEnhanced
@@ -13,10 +13,12 @@
 // @compilerOptions -ld2d1 -ldwrite -ld3d11 -ldxgi -ldwmapi -lshell32 -lole32 -loleaut32 -lruntimeobject -lshlwapi -lshcore -luser32 -lgdi32 -lwindowscodecs -luuid
 // ==/WindhawkMod==
 
-// Modified version of "Notify Enhanced" 1.2.0 by neel0012-r (GPL-3.0), changed on 2026-12-26:
+// Modified version of "Notify Enhanced" 1.2.0 by neel0012-r (GPL-3.0), changed on 2026-12-29:
 // - the notification opens to show the whole message while the cursor rests on it (setting "expandOnHover"),
 // - it is dismissed by dragging it up,
-// - a right-click shows the buttons and the reply box that the app has put into the notification.
+// - a right-click shows the buttons and the reply box that the app has put into the notification,
+// - Do Not Disturb also counts over full-screen apps,
+// - nothing at all appears while one of the games in "quietApps" is in front.
 
 // The localized banner title list comes from "Notifications placement" by m417z (GPL-3.0).
 // QuietHoursActive, BannerAllowed, IsAppAudioAllowed, IsShellProcessWait, and the
@@ -153,10 +155,13 @@ A Dynamic Island-style notification notch for Windows 11 with real-time optical 
   $description: Automatically expands card height for multi-line messages (e.g. WhatsApp, Telegram) instead of truncating to one line.
 - showInFullscreen: false
   $name: Compact notifications in full-screen
-  $description: Shows a slim single-line island over full-screen apps and games instead of hiding notifications.
+  $description: Shows a slim single-line island over full-screen apps and games instead of hiding notifications. Do Not Disturb still hides them.
 - bypassQuietHours: false
   $name: Show during Do Not Disturb
   $description: Displays Notify Enhanced notifications even while Windows Do Not Disturb is active.
+- quietApps: "VALORANT-Win64-Shipping.exe, FortniteClient-Win64-Shipping.exe"
+  $name: Quiet games and apps
+  $description: Program files, separated by commas. No notification appears or plays a sound while one of them is in front. Everything stays in the notification center.
 - soundMode: default
   $name: Notification sound
   $description: Choose the sound to play. Custom file and Silent mute the native Windows toast sound cleanly.
@@ -384,6 +389,7 @@ ModSettings g_settings;
 std::atomic<bool> g_unloading{false};
 std::atomic<bool> g_hideDefaultBanner{true};
 std::atomic<int> g_shellSoundMode{0};
+std::vector<std::wstring> g_quietApps;  // Guarded by g_settingsMutex.
 std::atomic<bool> g_showInFullscreen{false};
 std::atomic<bool> g_bypassQuietHours{false};
 
@@ -429,6 +435,18 @@ std::wstring TrimOuterQuotesAndSpace(std::wstring s) {
         s.pop_back();
     }
     return s;
+}
+
+std::vector<std::wstring> SplitList(const std::wstring& list) {
+    std::vector<std::wstring> items;
+    size_t start = 0;
+    while (start <= list.size()) {
+        const size_t end = std::min(list.find(L',', start), list.size());
+        std::wstring item = TrimOuterQuotesAndSpace(list.substr(start, end - start));
+        if (!item.empty()) items.push_back(std::move(item));
+        start = end + 1;
+    }
+    return items;
 }
 
 void LoadSettings() {
@@ -526,8 +544,12 @@ void LoadSettings() {
     g_showInFullscreen.store(s.showInFullscreen);
     g_bypassQuietHours.store(s.bypassQuietHours);
 
+    auto quietStr = WindhawkUtils::StringSetting::make(L"quietApps");
+    auto quietApps = SplitList(quietStr.get());
+
     std::lock_guard<std::mutex> lock(g_settingsMutex);
     g_settings = std::move(s);
+    g_quietApps = std::move(quietApps);
 }
 
 ModSettings GetSettingsCopy() {
@@ -769,6 +791,68 @@ bool IsFullscreenActive(QUERY_USER_NOTIFICATION_STATE* outState = nullptr) {
     return IsWindowFullscreenOnMonitor(GetForegroundWindow());
 }
 
+std::wstring ProcessFileName(DWORD pid) {
+    WCHAR path[MAX_PATH]{};
+    DWORD size = ARRAYSIZE(path);
+    if (HANDLE process =
+            OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
+        const bool found = QueryFullProcessImageNameW(process, 0, path, &size);
+        CloseHandle(process);
+        if (found) return PathFindFileNameW(path);
+    }
+    // Anti-cheat software may refuse the handle. The process list needs none.
+    std::wstring name;
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return name;
+    PROCESSENTRY32W entry{sizeof(entry)};
+    for (BOOL more = Process32FirstW(snapshot, &entry); more;
+         more = Process32NextW(snapshot, &entry)) {
+        if (entry.th32ProcessID == pid) {
+            name = entry.szExeFile;
+            break;
+        }
+    }
+    CloseHandle(snapshot);
+    return name;
+}
+
+bool IsQuietAppInFront() {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    if (pid == 0) return false;
+    // Asked twice a second, so the name is only looked up when the app changes.
+    thread_local DWORD lastPid = 0;
+    thread_local std::wstring lastName;
+    if (pid != lastPid || lastName.empty()) {
+        lastName = ProcessFileName(pid);
+        lastPid = pid;
+    }
+    std::lock_guard<std::mutex> lock(g_settingsMutex);
+    return std::any_of(g_quietApps.begin(), g_quietApps.end(),
+                       [](const std::wstring& app) {
+                           return _wcsicmp(app.c_str(), lastName.c_str()) == 0;
+                       });
+}
+
+enum class Policy {
+    Show,
+    Windows,  // Windows decides on its own, which includes Do Not Disturb.
+    Silent,   // Neither this mod nor Windows shows anything.
+};
+
+Policy CurrentPolicy(bool* outFullscreen = nullptr) {
+    QUERY_USER_NOTIFICATION_STATE state = QUNS_ACCEPTS_NOTIFICATIONS;
+    const bool fullscreen = IsFullscreenActive(&state);
+    if (outFullscreen) *outFullscreen = fullscreen;
+    if (IsQuietAppInFront()) return Policy::Silent;
+    if (state == QUNS_NOT_PRESENT || state == QUNS_PRESENTATION_MODE ||
+        (QuietHoursActive() && !g_bypassQuietHours.load()) ||
+        (fullscreen && !g_showInFullscreen.load())) {
+        return Policy::Windows;
+    }
+    return Policy::Show;
+}
+
 // ===========================================================================
 // PART 1: ShellExperienceHost.exe — Complete Toast Banner Suppression
 // ===========================================================================
@@ -808,18 +892,7 @@ bool ShouldHideBannerNow() {
         return true;
     }
 
-    QUERY_USER_NOTIFICATION_STATE st = QUNS_ACCEPTS_NOTIFICATIONS;
-    bool fullscreen = IsFullscreenActive(&st);
-    if (st == QUNS_NOT_PRESENT || st == QUNS_PRESENTATION_MODE) {
-        return false;
-    }
-    if (QuietHoursActive() && !g_bypassQuietHours.load()) {
-        return g_showInFullscreen.load() && fullscreen;
-    }
-    if (fullscreen && !g_showInFullscreen.load()) {
-        return false;
-    }
-    return true;
+    return CurrentPolicy() != Policy::Windows;
 }
 
 bool IsTrackedOrToastWindow(HWND hWnd) {
@@ -1288,7 +1361,7 @@ HANDLE WINAPI CreateFileW_Hook(LPCWSTR lpFileName,
         return (n > 0 && n < ARRAYSIZE(dir)) ? (std::wstring(dir) + L"\\Media\\")
                                             : std::wstring{};
     }();
-    if (lpFileName && !mediaDir.empty() && g_shellSoundMode.load() != 0) {
+    if (lpFileName && !mediaDir.empty()) {
         size_t len = wcslen(lpFileName);
         if (len > mediaDir.size() + 4 &&
             _wcsnicmp(lpFileName, mediaDir.c_str(), mediaDir.size()) == 0) {
@@ -1299,7 +1372,7 @@ HANDLE WINAPI CreateFileW_Hook(LPCWSTR lpFileName,
                 if (InternalGetWindowText(marker, state, ARRAYSIZE(state)) > 0) {
                     shouldMute = (wcsstr(state, L"+mute") != nullptr);
                 } else {
-                    shouldMute = true;
+                    shouldMute = g_shellSoundMode.load() != 0;
                 }
             }
             if (_wcsicmp(lpFileName + len - 4, L".wav") == 0 &&
@@ -1498,21 +1571,11 @@ void UpdateMarkerWindowState() {
     HWND marker = g_markerHwnd.load();
     if (!marker) return;
 
-    QUERY_USER_NOTIFICATION_STATE st = QUNS_ACCEPTS_NOTIFICATIONS;
-    bool fullscreen = IsFullscreenActive(&st);
-    bool islandActive = true;
-    if (st == QUNS_NOT_PRESENT || st == QUNS_PRESENTATION_MODE) {
-        islandActive = false;
-    } else if (QuietHoursActive() && !g_bypassQuietHours.load()) {
-        islandActive = g_showInFullscreen.load() && fullscreen;
-    } else if (fullscreen && !g_showInFullscreen.load()) {
-        islandActive = false;
-    }
-
-    bool hideBanner = g_hideDefaultBanner.load() && islandActive;
-    bool muteNativeSound = (g_shellSoundMode.load() != 0) &&
-                           !(QuietHoursActive() && !g_bypassQuietHours.load() &&
-                             !(g_showInFullscreen.load() && fullscreen));
+    const Policy policy = CurrentPolicy();
+    const bool hideBanner = g_hideDefaultBanner.load() && policy != Policy::Windows;
+    const bool muteNativeSound =
+        policy == Policy::Silent ||
+        (policy == Policy::Show && g_shellSoundMode.load() != 0);
 
     std::wstring state = hideBanner ? L"hide" : L"pass";
     if (muteNativeSound) {
@@ -1566,16 +1629,7 @@ bool BannerAllowed(const std::wstring& aumid, bool* outFullscreen = nullptr) {
         }
     }
 
-    QUERY_USER_NOTIFICATION_STATE state = QUNS_ACCEPTS_NOTIFICATIONS;
-    bool fullscreen = IsFullscreenActive(&state);
-    if (outFullscreen) *outFullscreen = fullscreen;
-    if (state == QUNS_NOT_PRESENT || state == QUNS_PRESENTATION_MODE) {
-        return false;
-    }
-    if ((QuietHoursActive() && !g_bypassQuietHours.load()) || fullscreen) {
-        return g_showInFullscreen.load() && fullscreen;
-    }
-    return true;
+    return CurrentPolicy(outFullscreen) == Policy::Show;
 }
 
 bool IsAppAudioAllowed(const std::wstring& aumid) {
@@ -3157,8 +3211,9 @@ DWORD WINAPI WatcherThreadProc(LPVOID) {
     HANDLE handles[3] = {g_stopEvent, g_wakeEvent, dirChange};
     DWORD handleCount = dirChange ? 3 : 2;
     while (!g_unloading.load()) {
-        DWORD timeout =
-            (g_showInFullscreen.load() && IsFullscreenActive()) ? 300 : 3000;
+        bool fullscreen = false;
+        const bool showing = CurrentPolicy(&fullscreen) == Policy::Show;
+        DWORD timeout = showing && fullscreen ? 300 : 3000;
         DWORD wait =
             WaitForMultipleObjects(handleCount, handles, FALSE, timeout);
         if (wait == WAIT_OBJECT_0 || g_unloading.load()) {
@@ -3184,7 +3239,7 @@ DWORD WINAPI WatcherThreadProc(LPVOID) {
                 lastDbMeta = curDb;
                 lastWalMeta = curWal;
                 shouldQuery = true;
-            } else if (GetTickCount64() - lastQueryTick >= 3000) {
+            } else if (showing && GetTickCount64() - lastQueryTick >= 3000) {
                 shouldQuery = true;
             }
         }
@@ -6089,6 +6144,18 @@ struct NotchRenderer {
         }
     }
 
+    // A game was started, or Do Not Disturb was turned on.
+    void FollowPolicy() {
+        if (phase == Phase::Hidden && queue.empty()) return;
+        const Policy policy = CurrentPolicy();
+        if (policy == Policy::Show ||
+            (policy == Policy::Windows && ReplyInUse())) {
+            return;
+        }
+        queue.clear();
+        StartRetract();
+    }
+
     void OnNotifyMessage() {
         std::deque<NotificationItem> incoming;
         {
@@ -6677,6 +6744,7 @@ LRESULT CALLBACK NotchWndProc(HWND hWnd,
             }
             if (wParam == TIMER_MARKER_REFRESH) {
                 UpdateMarkerWindowState();
+                if (g_renderer) g_renderer->FollowPolicy();
                 return 0;
             }
             if (g_renderer) {
