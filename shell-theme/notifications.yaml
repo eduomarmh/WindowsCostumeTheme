@@ -25,7 +25,10 @@ expandOnHover: 1
 expandLongMessages: 0
 # Otherwise the original banner of Windows returns over videos and other full screen windows.
 showInFullscreen: 1
+# Do Not Disturb always wins, also over full screen windows.
 bypassQuietHours: 0
+# Nothing appears and nothing is heard while one of these is in front.
+quietApps: "VALORANT-Win64-Shipping.exe, FortniteClient-Win64-Shipping.exe"
 soundMode: default
 customSoundPath: ""
 customSoundVolume: 85
