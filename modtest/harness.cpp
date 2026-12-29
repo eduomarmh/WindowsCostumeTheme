@@ -37,7 +37,7 @@ static int RunGame(){ WNDCLASSW c{}; c.lpfnWndProc=GameProc; c.lpszClassName=L"G
 static HANDLE Start(const wchar_t* name){ WCHAR exe[MAX_PATH]; GetModuleFileNameW(nullptr,exe,MAX_PATH); std::wstring to=Dir()+name; CopyFileW(exe,to.c_str(),FALSE); std::wstring cmd=L"\""+to+L"\" game"; STARTUPINFOW si{sizeof(si)}; PROCESS_INFORMATION pi{}; CreateProcessW(nullptr,cmd.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&si,&pi); AllowSetForegroundWindow(pi.dwProcessId); Sleep(2500); HWND g=FindWindowW(L"Game",nullptr); SetForegroundWindow(g); Sleep(300); return pi.hProcess; }
 static void Stop(HANDLE p){ PostMessageW(FindWindowW(L"Game",nullptr),WM_CLOSE,0,0); WaitForSingleObject(p,5000); Sleep(900); }
 static bool Quiet(ULONG v){ using Up=LONG(NTAPI*)(const ULONGLONG*,const void*,ULONG,const void*,const void*,ULONG,ULONG); auto up=(Up)GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"NtUpdateWnfStateData"); ULONGLONG n=0x0D83063EA3BF1C75ULL; LONG r=up(&n,&v,4,nullptr,nullptr,0,0); Sleep(800); printf("MOD set quiet %lu -> %08lx, active %d\n",v,(unsigned long)r,QuietHoursActive()); return r>=0; }
-static void State(const char* t){ bool full=false; Policy p=CurrentPolicy(&full); WCHAR m[24]{}; InternalGetWindowText(g_markerHwnd,m,24); const char* n[]={"show","windows","silent"}; printf("MOD %-34s policy %-8s allowed %d fullscreen %d marker %ls phase %d\n",t,n[int(p)],BannerAllowed(L"Test.App"),full,m,int(g_renderer->phase)); fflush(stdout);} 
+static void State(const char* t){ bool full=false; Policy p=CurrentPolicy(&full); WCHAR m[24]{}; InternalGetWindowText(g_markerHwnd,m,24); const char* n[]={"show","windows","silent"}; QUERY_USER_NOTIFICATION_STATE q{}; SHQueryUserNotificationState(&q); printf("MOD quns %d quiet %d ",int(q),QuietHoursActive()); printf("%-34s policy %-8s allowed %d fullscreen %d marker %ls phase %d\n",t,n[int(p)],BannerAllowed(L"Test.App"),full,m,int(g_renderer->phase)); fflush(stdout);} 
 int wmain(int c, wchar_t** v){
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   if(c>1) return RunGame();
@@ -48,10 +48,10 @@ int wmain(int c, wchar_t** v){
   g_stopEvent=CreateEventW(nullptr,TRUE,FALSE,nullptr); g_wakeEvent=CreateEventW(nullptr,FALSE,FALSE,nullptr);
   HANDLE t=CreateThread(nullptr,0,UiThreadProc,nullptr,0,nullptr); for(int i=0;i<100&&!g_notchHwnd.load();i++) Sleep(100); Sleep(900);
   const wchar_t* toast=L"<toast><visual><binding><text>A</text><text>B</text></binding></visual></toast>";
-  Go({200,600}); State("desktop"); Feed(toast); Sleep(1800); State("desktop, notification"); 
+  Quiet(0); Go({200,600}); State("desktop"); Feed(toast); Sleep(1800); State("desktop, notification"); 
   HANDLE g=Start(L"FortniteClient-Win64-Shipping.exe"); Sleep(2500); State("Fortnite started below it"); Stop(g);
   State("back on the desktop");
-  g=Start(L"Player.exe"); State("other full screen app"); Feed(toast); Sleep(1500); State("other app, notification");
+  Quiet(0); g=Start(L"Player.exe"); Quiet(0); State("other full screen app"); Feed(toast); Sleep(1500); State("other app, notification"); Shot("shot1.bmp");
   if(Quiet(1)){ Sleep(2500); State("other app, do not disturb"); }
   Stop(g); State("desktop, do not disturb"); Quiet(0); State("desktop, disturb again");
   g=Start(L"VALORANT-Win64-Shipping.exe"); State("Valorant"); LARGE_INTEGER f,a,b; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&a); for(int i=0;i<200;i++) CurrentPolicy(); QueryPerformanceCounter(&b); printf("MOD one check %.1f us\n",(b.QuadPart-a.QuadPart)*1e6/f.QuadPart/200); Stop(g); State("end");
