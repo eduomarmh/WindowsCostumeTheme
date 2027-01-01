@@ -7,6 +7,8 @@
 
 #include <d2d1.h>
 
+#include <algorithm>
+
 namespace costume {
 namespace {
 
@@ -163,6 +165,13 @@ VectorShape TextOutliner::Outline(std::wstring_view text, float size) const {
     const bool arabic = ContainsArabic(text);
     const bool embedded = collection_ && !arabic;
 
+    // The zero of the embedded font is slashed and looks broken at the size of the clock. Its O is the same shape
+    // without the slash.
+    std::wstring shown(text);
+    if (embedded) {
+        std::replace(shown.begin(), shown.end(), L'0', L'O');
+    }
+
     ComPtr<IDWriteTextFormat> format;
     ThrowIfFailed(factory_->CreateTextFormat(embedded ? family_.c_str() : kSystemFamily,
                                              embedded ? collection_.Get() : nullptr,
@@ -175,7 +184,7 @@ VectorShape TextOutliner::Outline(std::wstring_view text, float size) const {
     }
 
     ComPtr<IDWriteTextLayout> layout;
-    ThrowIfFailed(factory_->CreateTextLayout(text.data(), static_cast<UINT32>(text.size()), format.Get(),
+    ThrowIfFailed(factory_->CreateTextLayout(shown.data(), static_cast<UINT32>(shown.size()), format.Get(),
                                              kLayoutExtent, size * 2, &layout),
                   "CreateTextLayout");
 
